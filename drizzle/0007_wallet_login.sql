@@ -1,0 +1,1 @@
+ALTER TABLE mining_settings ADD COLUMN wallet_login INTEGER NOT NULL DEFAULT 1;

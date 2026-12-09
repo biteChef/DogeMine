@@ -1,0 +1,7 @@
+# Only what the image needs (see Dockerfile). Never send data or secrets to the build.
+*
+!package.json
+!worker/
+!public/
+!drizzle/
+!scripts/

@@ -1,0 +1,36 @@
+# DogeMine on one server: the app, plus a Cloudflare Tunnel that connects it to your domain.
+# No ports are opened on the server; Cloudflare reaches the app through the tunnel.
+#   docker compose up -d --build     start or update
+#   docker compose logs -f app       watch the app
+#   docker compose exec app npm run backup
+# Settings come from .env (copy .env.example). Full guide: docs/deploy-digitalocean.md
+services:
+  app:
+    build: .
+    image: dogemine:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - dogemine-data:/data
+    stop_grace_period: 25s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      app:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  dogemine-data:

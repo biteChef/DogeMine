@@ -1,0 +1,17 @@
+{
+  "name": "dogemine",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node --no-warnings=ExperimentalWarning scripts/dev.mjs",
+    "dev:reset": "RESET=1 node --no-warnings=ExperimentalWarning scripts/dev.mjs",
+    "test": "node --test tests/*.cjs tests/*.mjs && python3 -m unittest discover -s tests -p 'test_*.py'",
+    "build": "node scripts/build.mjs && node --check dist/server/index.js",
+    "restore": "node --no-warnings=ExperimentalWarning scripts/restore.mjs",
+    "start": "node --no-warnings=ExperimentalWarning scripts/start.mjs",
+    "backup": "node --no-warnings=ExperimentalWarning scripts/backup.mjs"
+  }
+}
