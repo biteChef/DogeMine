@@ -206,7 +206,7 @@ test('daily backups are stored once a day, old copies are pruned, and owners can
   const run=sql.prepare('SELECT * FROM backup_runs').all();
   assert.equal(run.length,1);assert.equal(run[0].ok,1);assert.ok(run[0].rows>0);
   const copy=JSON.parse(store.get('dogemine-backup-'+today+'.json').body);
-  assert.equal(copy.schema,'0013_account_addresses');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
+  assert.equal(copy.schema,'0014_payment_controls');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
   const sys=await json('admin?view=system',null,owner);
   assert.equal(sys.autoBackups.configured,true);assert.equal(sys.autoBackups.keepDays,7);assert.equal(sys.autoBackups.stored.length,1);
   const dl=await api('admin/backup?key=dogemine-backup-'+today+'.json',null,owner);
@@ -264,4 +264,19 @@ test('Core deposit addresses remain available with demo deposits paused',async()
   assert.equal(wallet.depositAddress,'test-address-'+wallet.user.id);
   assert.equal((await api('mining/deposit',{id:uuid(),amount:'10'},user)).status,409);
   assert.equal((await api('mining/review',{id:uuid(),action:'Confirm'},owner)).status,403);
+});
+
+test('owner can pause new withdrawals while pending requests can be retried and reviewed',async()=>{
+  const {api,json,login,sql}=setup();
+  const owner=await login('owner@example.test'), user=await login('member@example.test');
+  const wallet=await json('mining',null,user);
+  sql.prepare("INSERT INTO demo_ledger VALUES(?,'seed',1000000,'Test credit',0)").run(wallet.user.id);
+  const withdrawal={id:uuid(),amount:'0.5',address:'DDogepartyxxxxxxxxxxxxxxxxxxw1dfzr'};
+  assert.equal((await api('mining/withdraw',withdrawal,user)).status,200);
+  const change={...wallet.terms,id:uuid(),withdrawals_open:0};
+  assert.equal((await api('mining/settings',change,user)).status,403);
+  assert.equal((await api('mining/settings',change,owner)).status,200);
+  assert.equal((await api('mining/withdraw',{...withdrawal,id:uuid()},user)).status,403);
+  assert.equal((await api('mining/withdraw',withdrawal,user)).status,200);
+  assert.equal((await api('mining/review',{id:withdrawal.id,action:'Declined'},owner)).status,200);
 });

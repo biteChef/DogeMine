@@ -1,11 +1,11 @@
-export const initialTerms={revision:0,mode:'fixed',minutes:20,price:1000000,days:365,daily:2850,commission:500,credit:60,otp_hour:5,pending_deposits:3,min_withdraw:100000,daily_withdraw:10000000000,session_days:30,wallet_login:1,wallet_verify:0,deposits_open:1};
+export const initialTerms={revision:0,mode:'fixed',minutes:20,price:1000000,days:365,daily:2850,commission:500,credit:60,otp_hour:5,pending_deposits:3,min_withdraw:100000,daily_withdraw:10000000000,session_days:30,wallet_login:1,wallet_verify:0,deposits_open:1,issue_addresses:1,withdrawals_open:1};
 // Allowed ledger credit periods in minutes (30 min … daily).
 export const creditPeriods=[30,60,120,240,360,720,1440];
 // Routine settlement credits earnings up to the most recent period boundary (UTC-aligned),
 // so each contract adds at most one ledger entry per period.
 export function creditPoint(terms,now){const p=(terms.credit||60)*60000;return Math.floor(now/p)*p}
 export async function ledgerTerms(db){
-  return await db.prepare('SELECT revision,mode,minutes,price,days,daily,commission,credit,otp_hour,pending_deposits,min_withdraw,daily_withdraw,session_days,wallet_login,wallet_verify,deposits_open FROM mining_settings ORDER BY revision DESC LIMIT 1').bind().first()||initialTerms;
+  return await db.prepare('SELECT revision,mode,minutes,price,days,daily,commission,credit,otp_hour,pending_deposits,min_withdraw,daily_withdraw,session_days,wallet_login,wallet_verify,deposits_open,issue_addresses,withdrawals_open FROM mining_settings ORDER BY revision DESC LIMIT 1').bind().first()||initialTerms;
 }
 export async function verifiedBlock(send=fetch,now=Date.now()){
   async function read(url){

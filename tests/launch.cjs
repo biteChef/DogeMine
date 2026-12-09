@@ -6,10 +6,10 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const retired=['app.js','contracts.js','experience.js','console.js','admin.js','calculator.js','signup.js','shared-account.js','account.html','email-auth.json','wallet-ledger.js'];
 
-function landing({search='',hash='',fetchImpl,walletLogin=false,walletVerify=false}={}){
+function landing({search='',hash='',fetchImpl,livePayments=false,walletLogin=false,walletVerify=false}={}){
   const store=new Map(),calls={replace:null,assign:null};
   const base=fetchImpl||(async()=>({ok:false,json:async()=>({})}));
-  const doFetch=async(url,opts)=>url==='/api/public'?{ok:true,json:async()=>({walletLogin,walletVerify})}:base(url,opts);
+  const doFetch=async(url,opts)=>url==='/api/public'?{ok:true,json:async()=>({livePayments,walletLogin,walletVerify})}:base(url,opts);
   const app={innerHTML:'',addEventListener(){}};
   const location={search,hash,replace:u=>calls.replace=u,assign:u=>calls.assign=u};
   const context=vm.createContext({
@@ -112,4 +112,14 @@ test('wallet sign-in opens a server account with a permanent address, signing on
   t.run(`var sig={value:' H1abc= '},sform={id:'wallet-sign',dataset:{},querySelector:k=>({'#wallet-signature':sig,'#wallet-error':werr,'.gold':wbtn}[k])};`);
   await t.run('walletStep(sform)');
   assert.deepEqual(posts.at(-1),['/api/auth/wallet/verify',{id:'c1',signature:'H1abc='}]);assert.equal(t.calls.assign,'/mining-account');
+});
+
+test('live landing and terms pages show production payment labels',async()=>{
+  for(const hash of ['#home','#terms','#privacy']){
+    const {app}=landing({hash,livePayments:true});
+    assert.doesNotMatch(app.innerHTML,/demo|simulated/i);
+    await settle();
+    assert.match(app.innerHTML,/Dogecoin mainnet payments/);
+    assert.doesNotMatch(app.innerHTML,/demo|simulated/i);
+  }
 });

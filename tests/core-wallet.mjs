@@ -28,7 +28,9 @@ test('pruned Core settles an invoice and recovers a lost payout reply', {skip:!p
     const permanent=await core.accountAddress('a');
     assert.equal(await core.accountAddress('a'),permanent);
     sql.exec("INSERT INTO accounts(id,email,created_at) VALUES('b','b@example.invalid',0)");
-    assert.notEqual(await core.accountAddress('b'),permanent);
+    sql.exec("INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission,issue_addresses) VALUES('pause','owner',0,'fixed',20,1000000,365,2850,500,0)");
+    assert.equal(await core.accountAddress('a'),permanent);
+    assert.equal(await core.accountAddress('b'),null);
     await rpc('sendtoaddress',[permanent,1.23456789]);
     await rpc('generate',[1]);
     await core.poll();
@@ -41,6 +43,10 @@ test('pruned Core settles an invoice and recovers a lost payout reply', {skip:!p
     await resumed.poll();
     assert.equal(sql.prepare('SELECT count(*) n FROM core_receipts').get().n,2);
     assert.equal(sql.prepare("SELECT sum(amount) total FROM mining_deposits WHERE id<>'d'").get().total,3234568);
+    sql.exec("INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission,issue_addresses) VALUES('resume','owner',1,'fixed',20,1000000,365,2850,500,1)");
+    const nextAddress=await resumed.accountAddress('b');
+    assert.ok(nextAddress);
+    assert.notEqual(nextAddress,permanent);
     const destination=await rpc('getnewaddress');
     sql.prepare("INSERT INTO mining_withdrawals(id,owner,address,amount,created) VALUES('w','a',?,500000,0)").run(destination);
     assert.ok(await core.approve('w','owner',Date.now()));

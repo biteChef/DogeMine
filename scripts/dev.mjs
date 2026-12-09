@@ -55,7 +55,11 @@ const folder=folderStore(path.join(dataDir,'backups'));
 const env={...emailEnv,BACKUPS:folder,DOGEMINE_BACKUP_DAYS:process.env.DOGEMINE_BACKUP_DAYS,DOGEMINE_SITE_URL:process.env.DOGEMINE_SITE_URL||'http://localhost:'+port,DB,SUPABASE_URL:'http://auth.local',SUPABASE_PUBLISHABLE_KEY:'local-dev',DOGEMINE_OWNER_EMAIL:ownerEmail};
 
 if(paymentMode==='preview'){
-  env.previewDepositAddress=id=>'DOGEMINE-PREVIEW-'+createHash('sha256').update(id).digest('hex').slice(0,22);
+  env.previewDepositAddress=id=>{
+    const address='DOGEMINE-PREVIEW-'+createHash('sha256').update(id).digest('hex').slice(0,22);
+    sql.prepare('INSERT OR IGNORE INTO preview_addresses SELECT ?,? WHERE COALESCE((SELECT issue_addresses FROM mining_settings ORDER BY revision DESC LIMIT 1),1)=1').run(id,address);
+    return sql.prepare('SELECT address FROM preview_addresses WHERE owner=?').get(id)?.address??null;
+  };
 }
 const handle=request=>appFetch(request,env,{asset:diskAssets(),send:localAuth});
 const jobMinutes=Math.max(1,Number(process.env.JOB_MINUTES)||5);
