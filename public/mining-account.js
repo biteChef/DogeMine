@@ -24,7 +24,7 @@ function note(msg){const el=document.getElementById('toast');el.textContent=msg;
 
 // ── Server ───────────────────────────────────────────────────────────────
 async function api(path='',body){
-  const res=await fetch('/api/mining'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  const res=await fetch('/api/mining'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(savedRef()?{'X-DogeMine-Referral':encodeURIComponent(savedRef()).slice(0,600)}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   const data=await res.json().catch(()=>({error:'Unexpected server response.'}));
   if(!res.ok)throw Object.assign(Error(data.error||'Unable to load your dashboard.'),{status:res.status});
   snap=data;return data;
@@ -177,13 +177,22 @@ function quote(amount){
   const mh=amount*1e6/t.price,rate=dailyRate(t.daily);
   return formatHash(mh)+' for '+t.days+' days · '+(rate===null?'Waiting for a verified rate':money(mh*rate)+' DOGE per day · '+money(mh*rate*t.days)+' DOGE over the full term');
 }
+function depositAddressPanel(){
+  const address=snap.depositAddress;
+  if(!address)return '<p>Your deposit address is temporarily unavailable. Please check again shortly.</p>';
+  const qr=qrcode(0,'M');
+  qr.addData('dogecoin:'+address);
+  qr.make();
+  return '<div class="deposit-details"><figure aria-label="Scan Dogecoin deposit address">'+qr.createSvgTag(4,16)+'</figure><div><label for="deposit-address">Your Dogecoin deposit address</label><div class="address-field"><input id="deposit-address" readonly value="'+esc(address)+'"><button type="button" data-action="copy" data-value="'+esc(address)+'">Copy</button></div><p>Scan or copy this address and send any amount of DOGE. You can use the same address again.</p><p>Mining starts after '+snap.confirmations+' confirmations. Each '+money(snap.terms.price)+' DOGE buys 1 MH/s.</p></div></div>';
+}
 function wallet(){
   const w=walletTab==='Withdraw',t=snap.terms,first=!snap.deposits.length,sponsor=first&&savedRef()!==snap.user.id?savedRef():'';
   let form;
   if(w&&review)form='<p class="helptext">Review your request · the amount is reserved until the owner reviews it.</p><div class="line">Recipient <b style="overflow-wrap:anywhere">'+esc(review.address)+'</b></div><div class="line">Amount <b>'+money(Math.round(review.amount*1e6))+' DOGE</b></div><div class="line">Fee <b>0.000000 DOGE</b></div><button type="button" class="gold" data-action="confirm-withdraw">Submit request</button> <button type="button" data-action="cancel">Back</button>';
   else if(w)form='<form id="withdraw-form"><p class="helptext">Requested DOGE is reserved until the owner reviews the request. Minimum '+money(t.min_withdraw)+' DOGE · up to '+money(t.daily_withdraw)+' DOGE per 24 hours.</p><label for="w-address">Recipient DOGE address</label>'+(isWallet()?'<input id="w-address" name="address" readonly value="'+esc(snap.user.wallet)+'"><small>Your wallet account always withdraws to the address you signed up with. It can’t be changed.</small>':'<input id="w-address" name="address" required maxlength="34" placeholder="D…" autocomplete="off">')+'<label for="w-amount">Amount in DOGE</label><input id="w-amount" name="amount" type="number" min=".000001" max="1000000" step=".000001" required placeholder="0.00"><p class="error" id="error"></p><button class="gold">Review withdrawal</button></form>';
-  else form=(snap.livePayments?'':'<div class="deposit-details"><figure><img src="/assets/sample-qr.svg" alt="Sample QR encoding DOGEMINE-DEMO"><figcaption>Sample QR</figcaption></figure><div><label for="network">Network</label><input id="network" readonly value="Dogecoin"><label for="deposit-address">Demo deposit address</label><div class="address-field"><input id="deposit-address" readonly value="DOGEMINE-DEMO"><button type="button" data-action="copy" data-value="DOGEMINE-DEMO">'+icon('copy')+' Copy</button></div></div></div>')+
-    '<form id="deposit-form"><p class="helptext">Each '+money(t.price)+' DOGE buys 1 MH/s for '+t.days+' days. '+(snap.livePayments?'Send the exact amount to the new address shown below after you create the request. Use it once. Mining starts after '+snap.confirmations+' confirmations.':'The owner confirms demo deposits before mining starts.')+' Up to '+t.pending_deposits+' requests can await confirmation at once.</p><label for="d-amount">Amount in DOGE</label><input id="d-amount" name="amount" type="number" min=".000001" max="1000000" step=".000001" required placeholder="0.00"><output class="purchase-preview" id="purchase-preview" aria-live="polite"></output>'+
+  else if(snap.livePayments)form=depositAddressPanel();
+  else form='<div class="deposit-details"><figure><img src="/assets/sample-qr.svg" alt="Sample QR encoding DOGEMINE-DEMO"><figcaption>Sample QR</figcaption></figure><div><label for="network">Network</label><input id="network" readonly value="Dogecoin"><label for="deposit-address">Demo deposit address</label><div class="address-field"><input id="deposit-address" readonly value="DOGEMINE-DEMO"><button type="button" data-action="copy" data-value="DOGEMINE-DEMO">'+icon('copy')+' Copy</button></div></div></div>'+
+    '<form id="deposit-form"><p class="helptext">Each '+money(t.price)+' DOGE buys 1 MH/s for '+t.days+' days. The owner confirms demo deposits before mining starts. Up to '+t.pending_deposits+' requests can await confirmation at once.</p><label for="d-amount">Amount in DOGE</label><input id="d-amount" name="amount" type="number" min=".000001" max="1000000" step=".000001" required placeholder="0.00"><output class="purchase-preview" id="purchase-preview" aria-live="polite"></output>'+
     (first?'<label for="d-sponsor">Referrer account ID <small>(optional, first deposit only)</small></label><input id="d-sponsor" name="sponsor" maxlength="150" value="'+esc(sponsor)+'">':'')+
     '<p class="error" id="error"></p><button class="gold">Create deposit request</button></form>';
   if(!w&&!t.deposits_open)form='<p class="history-empty">Deposit requests are paused right now. Your balance and existing contracts are not affected; please check back later.</p>';
@@ -195,7 +204,7 @@ function walletActivity(w){
     const reserved=snap.withdrawals.filter(x=>['Pending','Sending'].includes(x.status)).reduce((n,x)=>n+x.amount,0);
     return '<section class="panel"><div class="head"><h2>Withdrawal requests</h2><strong>'+money(reserved)+' DOGE reserved</strong></div>'+list(['Requested','DOGE','Recipient','Status',''],snap.withdrawals.map(x=>[time(x.created),money(x.amount),'<span class="admin-id">'+esc(x.address)+'</span>',esc(x.status),receiptButton({ref:'withdrawal:'+x.id})]),'No withdrawal requests yet.')+'</section>';
   }
-  return '<section class="panel"><h2>Deposit tracking</h2>'+list(['Reference','DOGE','Requested','Status',''],snap.deposits.map(d=>[short(d.id),money(d.amount),time(d.created),d.confirmed?'Confirmed · mining':snap.livePayments?(d.address?'Send '+money(d.amount)+' DOGE to <code>'+esc(d.address)+'</code>':'Preparing address'):'Awaiting owner confirmation',d.confirmed?receiptButton({ref:'deposit:'+d.id}):'']),'Your deposit requests will appear here.')+'</section>';
+  return '<section class="panel"><h2>Deposit tracking</h2>'+list(['Reference','DOGE',snap.livePayments?'Received':'Requested','Status',''],snap.deposits.map(d=>[short(d.id),money(d.amount),time(d.created),d.confirmed?'Confirmed · mining':snap.livePayments?(d.address?'Send '+money(d.amount)+' DOGE to <code>'+esc(d.address)+'</code>':'Preparing address'):'Awaiting owner confirmation',d.confirmed?receiptButton({ref:'deposit:'+d.id}):'']),snap.livePayments?'Confirmed payments will appear here.':'Your deposit requests will appear here.')+'</section>';
 }
 function transactions(){
   const types=['All',...new Set(txRows().map(x=>x.type))];
@@ -208,7 +217,7 @@ function referral(){
     '<small>Share your link. When someone signs in through it and their first confirmed deposit buys hashpower, you earn '+rate+'% of the purchase.</small></div>';
 }
 function helpGuide(){
-  if(snap.livePayments)return '<section class="panel"><h2>Dogecoin payments</h2><p>Create a deposit request and send the exact amount to its unique address. Mining starts after '+snap.confirmations+' confirmations. Each withdrawal requires owner approval. Its receipt shows the broadcast transaction ID.</p></section>';
+  if(snap.livePayments)return '<section class="panel"><h2>Dogecoin payments</h2><p>Scan your deposit QR code or copy your account address and send any DOGE amount. Mining starts after '+snap.confirmations+' confirmations. Each withdrawal requires owner approval. Its receipt shows the broadcast transaction ID.</p></section>';
   const t=snap.terms;
   return '<section class="panel"><h2>Mining and wallet guide</h2><details open><summary>What does a deposit buy?</summary><p>Each '+money(t.price)+' demo DOGE buys 1 MH/s for '+t.days+' days. Deposits are requests until the owner confirms them; confirmation starts the contract.</p></details>'+
     '<details><summary>How are earnings calculated?</summary><p>Reward = MH/s × the contract’s daily rate × active time. Your balance grows live; earnings are added to your transaction history '+creditEvery(t).toLowerCase()+', and in full whenever you request a withdrawal. Mining continues while you are away. Earnings stop at expiry.</p></details>'+

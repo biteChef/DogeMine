@@ -64,6 +64,7 @@ export async function sharedMining(req,env,user,route,now){
     if(!await query('SELECT revision FROM mining_settings WHERE request_id=?',id).first())return result({error:'Settings changed. Refresh and retry.'},409);
     terms=await ledgerTerms(env.DB);
   }else if(route==='/api/mining/deposit'){
+    if(env.core)return result({error:'Send DOGE to your account deposit address.'},409);
     if(!terms.deposits_open&&!await query('SELECT id FROM mining_deposits WHERE id=?',id).first())return result({error:'Deposit requests are paused right now. Please check back later.'},403);
     const amount=microAmount(data.amount);
     if(!amount)return result({error:'Enter a positive amount up to 1,000,000 DOGE with at most six decimals.'},400);
@@ -80,7 +81,6 @@ export async function sharedMining(req,env,user,route,now){
       query('INSERT INTO mining_deposits SELECT ?,?,?,?,NULL,NULL,sponsor,?,?,?,? FROM mining_referrals WHERE owner=? ON CONFLICT(id) DO NOTHING',id,user.id,amount,now,terms.price,terms.days,terms.daily,terms.commission,user.id)
     ]);
     if(!await query('SELECT id FROM mining_deposits WHERE id=? AND owner=? AND amount=?',id,user.id,amount).first())return result({error:'Request reference already used.'},409);
-    if(env.core)await env.core.invoice(id);
   }else if(route==='/api/mining/withdraw'){
     const amount=microAmount(data.amount),address=user.wallet||String(data.address||'').trim();
     if(user.wallet&&data.address&&String(data.address).trim()!==user.wallet)return result({error:'Wallet accounts can only withdraw to their sign-in address.'},400);
@@ -118,7 +118,13 @@ export async function sharedMining(req,env,user,route,now){
   const support=await query("SELECT COUNT(*) AS answered FROM support_tickets WHERE owner=? AND status='Answered'",user.id).first();
   const notifications=await list('SELECT id,kind,title,body,link,created,read_at FROM notifications WHERE account=? ORDER BY created DESC LIMIT 50',user.id);
   const unread=(await query('SELECT COUNT(*) AS n FROM notifications WHERE account=? AND read_at IS NULL',user.id).first()).n;
-  return result({livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account:await accountState(env.DB,user.id),notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
+  const account=await accountState(env.DB,user.id);
+  let depositAddress=null;
+  if(env.core && terms.deposits_open && account.status!=='Frozen'){
+    try{depositAddress=await env.core.accountAddress(user.id,decodeURIComponent(req.headers.get('X-DogeMine-Referral')||''))}
+    catch{console.warn('Unable to load account deposit address')}
+  }
+  return result({depositAddress,livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account,notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
     contracts:await list(contractView+' WHERE c.owner=?',user.id),
     managed:staff?await list('SELECT m.*,(SELECT email FROM accounts WHERE id=m.owner) AS email FROM ('+contractView+') m ORDER BY m.start DESC'):[],
     deposits:await list(env.core?'SELECT d.*,i.address FROM mining_deposits d LEFT JOIN core_invoices i ON i.deposit=d.id WHERE d.owner=? ORDER BY created DESC':'SELECT * FROM mining_deposits WHERE owner=? ORDER BY created DESC',user.id),

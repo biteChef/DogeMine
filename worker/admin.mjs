@@ -37,8 +37,8 @@ export async function notificationsRead(req,env,user,now){
 }
 // Tables included in an owner backup (sessions and sign-in attempts are deliberately excluded).
 export const adminBackupTables=['accounts','demo_ledger','mining_settings','mining_referrals','mining_deposits','mining_contracts','contract_actions','mining_withdrawals','mining_rates','mining_poll',
-  'support_tickets','support_messages','ledger_adjustments','staff_events','account_status','account_notes','notifications','job_runs','backup_log','email_log','error_log','account_deletions','backup_runs','core_wallet','core_invoices','core_payouts'];
-export const adminSchemaVersion='0012_core_wallet';
+  'support_tickets','support_messages','ledger_adjustments','staff_events','account_status','account_notes','notifications','job_runs','backup_log','email_log','error_log','account_deletions','backup_runs','core_wallet','core_invoices','core_payouts','core_addresses','core_receipts','core_scan'];
+export const adminSchemaVersion='0013_account_addresses';
 function adminMicro(value,signed){
   const text=String(value??'').trim();
   if(!(signed?/^-?\d{1,7}(\.\d{1,6})?$/:/^\d{1,7}(\.\d{1,6})?$/).test(text))return 0;

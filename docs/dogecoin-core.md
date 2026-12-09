@@ -22,8 +22,8 @@ Set DOGE_PAYMENT_MODE=core, DOGE_RPC_URL=http://127.0.0.1:22555, DOGE_RPC_USER a
 
 ## Payment lifecycle
 
-1. A user requests a purchase amount and receives a unique wallet address. Send the exact quoted amount once. Partial payments accumulate. Excess payments or payments after fulfillment require operator reconciliation. The invoice buys the quoted contract and does not add a spendable deposit balance.
-2. The app checks wallet receipts at the configured depth every JOB_MINUTES (default 5). Confirmation creates a single contract using the original quote. Deep reorganizations after credit require operator reconciliation.
+1. The Deposit tab shows a permanent address and locally generated QR code for the signed-in account. Scan or copy it and send any amount. The QR contains a dogecoin: URI without a preset amount.
+2. The app checks wallet history at the configured depth every JOB_MINUTES (default 5). Each confirmed output is recorded once by transaction ID and output index. Its value purchases hashpower at the terms in force when processed. Fractions below the ledger’s six decimals carry forward on that account. Large deposits split across contracts at the existing per-contract limit. Pending invoices from earlier versions still settle under their original terms. Already-issued addresses continue receiving while new address display is paused. Deep reorganizations after credit require reconciliation.
 3. A withdrawal reserves available earnings. The owner approves or declines it. One approved payout is processed at a time. A signed transaction is stored before broadcast. Retries use the same transaction. Paid means broadcast, and the receipt is its transaction ID. The wallet pays the miner fee.
 4. A payout stuck in Sending retains its reservation. Check node sync, balance, signing availability and the stored transaction ID. Do not manually send a replacement or edit the reservation while its outcome is uncertain. Never spend from this wallet using another service.
 

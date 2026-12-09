@@ -206,7 +206,7 @@ test('daily backups are stored once a day, old copies are pruned, and owners can
   const run=sql.prepare('SELECT * FROM backup_runs').all();
   assert.equal(run.length,1);assert.equal(run[0].ok,1);assert.ok(run[0].rows>0);
   const copy=JSON.parse(store.get('dogemine-backup-'+today+'.json').body);
-  assert.equal(copy.schema,'0012_core_wallet');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
+  assert.equal(copy.schema,'0013_account_addresses');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
   const sys=await json('admin?view=system',null,owner);
   assert.equal(sys.autoBackups.configured,true);assert.equal(sys.autoBackups.keepDays,7);assert.equal(sys.autoBackups.stored.length,1);
   const dl=await api('admin/backup?key=dogemine-backup-'+today+'.json',null,owner);
