@@ -61,8 +61,10 @@ export async function sharedMining(req,env,user,route,now){
     if(![0,1].includes(issueAddresses)||![0,1].includes(withdrawalsOpen))return result({error:'Invalid payment controls.'},400);
     const between=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
     if(!['fixed','network'].includes(mode)||!between(minutes,1,1440)||!between(price,1,1e12)||!between(days,1,36500)||!between(daily,0,1e9)||!between(commission,0,10000)||!creditPeriods.includes(credit))return result({error:'Invalid contract settings.'},400);
+    const automatic=data.auto_withdraw_limit??terms.auto_withdraw_limit,batchSize=data.payout_batch_size??terms.payout_batch_size;
+    if(!between(automatic,0,1e12)||!between(batchSize,1,100))return result({error:'Invalid automatic approval limit or payout batch size.'},400);
     if(!between(limits.otp_hour,1,100)||!between(limits.pending_deposits,1,100)||!between(limits.min_withdraw,0,1e12)||!between(limits.daily_withdraw,1,1e15)||!between(limits.session_days,1,365)||limits.min_withdraw>limits.daily_withdraw||![0,1].includes(limits.wallet_login)||![0,1].includes(limits.wallet_verify)||![0,1].includes(limits.deposits_open))return result({error:'Invalid limits.'},400);
-    await query('INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission,credit,otp_hour,pending_deposits,min_withdraw,daily_withdraw,session_days,wallet_login,wallet_verify,deposits_open,issue_addresses,withdrawals_open) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(revision) FROM mining_settings),0)=? ON CONFLICT(request_id) DO NOTHING',id,user.id,now,mode,minutes,price,days,daily,commission,credit,limits.otp_hour,limits.pending_deposits,limits.min_withdraw,limits.daily_withdraw,limits.session_days,limits.wallet_login,limits.wallet_verify,limits.deposits_open,issueAddresses,withdrawalsOpen,data.revision).run();
+    await query('INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission,credit,otp_hour,pending_deposits,min_withdraw,daily_withdraw,session_days,wallet_login,wallet_verify,deposits_open,issue_addresses,withdrawals_open,auto_withdraw_limit,payout_batch_size) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(revision) FROM mining_settings),0)=? ON CONFLICT(request_id) DO NOTHING',id,user.id,now,mode,minutes,price,days,daily,commission,credit,limits.otp_hour,limits.pending_deposits,limits.min_withdraw,limits.daily_withdraw,limits.session_days,limits.wallet_login,limits.wallet_verify,limits.deposits_open,issueAddresses,withdrawalsOpen,automatic,batchSize,data.revision).run();
     if(!await query('SELECT revision FROM mining_settings WHERE request_id=?',id).first())return result({error:'Settings changed. Refresh and retry.'},409);
     terms=await ledgerTerms(env.DB);
   }else if(route==='/api/mining/deposit'){
@@ -100,8 +102,14 @@ export async function sharedMining(req,env,user,route,now){
     if(!await query('SELECT id FROM mining_withdrawals WHERE id=? AND owner=? AND amount=? AND address=?',id,user.id,amount,address).first())return result({error:'Insufficient available balance or conflicting request.'},409);
   }else if(route==='/api/mining/review'){
     if(!admin)return ownerOnly();
-    if(env.core && data.action==='Paid'){
-      if(!await env.core.approve(id,user.id,now))return result({error:'Another payout is processing or this request is closed.'},409);
+    if(data.action==='Approve selected'){
+      if(!env.core)return result({error:'Dogecoin Core payments must be enabled.'},400);
+      const ids=data.withdrawals;
+      if(!Array.isArray(ids)||ids.length<1||ids.length>100||ids.some(x=>typeof x!=='string'||!(/^[a-f0-9-]{36}$/).test(x))||new Set(ids).size!==ids.length)
+        return result({error:'Choose 1 to 100 distinct withdrawal requests.'},400);
+      if(!await env.core.approve(ids,user.id,now))return result({error:'A selected withdrawal is missing or declined. Refresh and review your selection.'},409);
+    }else if(env.core && data.action==='Paid'){
+      if(!await env.core.approve(id,user.id,now))return result({error:'Withdrawal is missing or declined.'},409);
     }else if(data.action==='Confirm'){
       if(env.core)return result({error:'Deposits are verified by Dogecoin Core.'},403);
       await query('UPDATE mining_deposits SET confirmed=?,reviewer=? WHERE id=? AND confirmed IS NULL',now,user.id,id).run();

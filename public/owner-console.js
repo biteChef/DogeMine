@@ -143,7 +143,7 @@ function accountDetail(){
     (can('money')?'<section class="panel"><h2>Adjust balance</h2><p class="helptext" id="adjust-help">Credit or deduct DOGE. Use a minus sign to deduct. Every adjustment is recorded in the audit log.</p><form class="row owner-adjust" data-account="'+esc(id)+'" aria-describedby="adjust-help"><label>Amount (DOGE)<input name="amount" required placeholder="e.g. 5 or -2.5" inputmode="decimal" pattern="-?[0-9]{1,7}(\\.[0-9]{1,6})?"></label><label>Reason<input name="reason" required maxlength="200" placeholder="Visible in the audit log" style="width:320px"></label><button class="gold">Record adjustment</button></form></section>':'')+
     '<section class="panel"><h2>Contracts</h2>'+contractForms(owner.contracts,'This account has no contracts.')+'</section>'+
     '<div class="split"><section class="panel"><h2>Deposits</h2>'+list(['Requested','DOGE','Status'],deps.map(d=>[time(d.created),money(d.amount),statusTag(d.confirmed?'Confirmed':'Pending')]),'No deposits.')+'</section>'+
-    '<section class="panel"><h2>Withdrawals</h2>'+list(['Requested','DOGE','Status'],wds.map(w=>[time(w.created),money(w.amount),statusTag(w.status)+(w.receipt?'<small class="admin-id">'+esc(w.receipt)+'</small>':'')]),'No withdrawals.')+'</section></div>'+
+    '<section class="panel"><h2>Withdrawals</h2>'+list(['Requested','DOGE','Status'],wds.map(w=>[time(w.created),money(w.amount),statusTag(w.status)+(w.receipt?'<small class="admin-id">'+esc(w.chain_txid||w.receipt)+'</small>':'')]),'No withdrawals.')+'</section></div>'+
     '<section class="panel"><h2>Support tickets</h2>'+list(['Subject','Status','Updated'],owner.tickets.map(t=>['<a href="#admin/support/'+encodeURIComponent(t.id)+'">'+esc(t.subject)+'</a>',statusTag(t.status),ago(t.updated)]),'No tickets.')+'</section>'+
     '<section class="panel"><h2>Ledger</h2>'+list(['Date','Entry','DOGE','Reference'],owner.ledger.map(x=>[time(x.created_at),esc(x.description==='Confirmed demo deposit'?'Confirmed deposit':x.description),amountTag(x.amount_micro),'<span class="admin-id">'+esc(x.reference)+'</span>']),'No ledger entries.')+(owner.ledger.length>=200?'<p class="helptext">Showing the latest 200 entries. The full ledger is in a backup.</p>':'')+'</section>';
 }
@@ -178,11 +178,12 @@ function withdrawalFlags(w){
 }
 function ownerWithdrawals(){
   const f=ownerView.withdrawals;
-  return '<section class="panel"><div class="head"><h2>Withdrawals</h2>'+filterTabs(['Pending','Paid','Declined','All'],f,'withdrawals','Withdrawal status')+'</div>'+
-    '<div class="owner-filters">'+search('withdrawalQuery','Email, address, ID or reference')+'</div>'+
+  return '<section class="panel"><div class="head"><h2>Withdrawals</h2>'+filterTabs(['Pending','Approved','Sending','Paid','Declined','All'],f,'withdrawals','Withdrawal status')+'</div>'+
+    '<div class="owner-filters">'+search('withdrawalQuery','Email, address, ID or reference')+
+    (snap.livePayments&&can('money')&&owner.rows.some(w=>w.status==='Pending')?'<label><input type="checkbox" data-payout-page> Select pending on this page</label><button type="button" data-approve-selected>Approve selected</button>':'')+'</div>'+
     list(['Requested','Account','DOGE','Recipient','Status',''],owner.rows.map(w=>[
-      time(w.created)+'<small class="admin-id">'+short(w.id)+'</small>',accountLink(w.owner,w.email||w.wallet)+(w.status==='Pending'?'<span class="flags">'+withdrawalFlags(w)+'</span>':''),money(w.amount),'<span class="admin-id wrapcell">'+esc(w.address)+'</span>',
-      statusTag(w.status)+(w.reviewed?'<small class="admin-id">'+time(w.reviewed)+' · '+esc(w.reviewer_email||'')+(w.receipt?' · '+esc(w.receipt):'')+'</small>':''),
+      (snap.livePayments&&can('money')&&w.status==='Pending'?'<input type="checkbox" data-payout-id="'+esc(w.id)+'" aria-label="Select withdrawal '+short(w.id)+'"> ':'')+time(w.created)+'<small class="admin-id">'+short(w.id)+'</small>',accountLink(w.owner,w.email||w.wallet)+(w.status==='Pending'?'<span class="flags">'+withdrawalFlags(w)+'</span>':''),money(w.amount),'<span class="admin-id wrapcell">'+esc(w.address)+'</span>',
+      statusTag(w.status)+(w.reviewed?'<small class="admin-id">'+time(w.reviewed)+' · '+esc(w.reviewer_email||(w.reviewer==='automatic'?'Automatic approval':''))+(w.receipt?' · '+esc(w.chain_txid||w.receipt):'')+'</small>':''),
       w.status==='Pending'&&can('money')?'<form class="row owner-review" data-id="'+esc(w.id)+'">'+(snap.livePayments?'':'<input name="receipt" maxlength="150" placeholder="Payment reference" aria-label="Payment reference for '+short(w.id)+'" style="width:170px">')+'<button class="gold" value="Paid">'+(snap.livePayments?'Approve payout':'Mark paid')+'</button><button value="Declined">Decline</button></form>':''
     ]),f==='Pending'?'No withdrawals waiting for review.':'No withdrawals match.')+pager(owner,'withdrawals')+'</section>';
 }
@@ -250,6 +251,8 @@ function ownerSettings(){
     ((snap.livePayments||snap.depositPreview)?'':field('Pending simulated deposit requests per account','pending_deposits',t.pending_deposits,'min="1" max="100"'))+
     ((snap.livePayments||snap.depositPreview)?paymentSwitch('Issue new deposit addresses','issue_addresses',t.issue_addresses,'Existing addresses and QR codes stay available. Payments to them continue to credit.'):'')+
     paymentSwitch('Accept new withdrawal requests','withdrawals_open',t.withdrawals_open,'Pending requests can still be reviewed. Approved payouts continue processing.')+
+    ((snap.livePayments||snap.depositPreview)?field('Automatic approval limit (DOGE)','auto_withdraw_limit',t.auto_withdraw_limit/1e6,'min="0" max="1000000" step=".000001"','0 requires manual approval. New requests up to and including this amount qualify in Core mode.')+
+      field('Maximum withdrawals per transaction','payout_batch_size',t.payout_batch_size,'min="1" max="100" step="1"','The next wallet poll sends available approvals, even when fewer than this number are ready.'):'')+
     field('Minimum withdrawal (DOGE)','min_withdraw',t.min_withdraw/1e6,'min="0" step=".000001"')+
     field('Withdrawal limit per 24 hours (DOGE)','daily_withdraw',t.daily_withdraw/1e6,'min=".000001" step=".000001"')+
     field('Stay signed in for (days)','session_days',t.session_days,'min="1" max="365"','Counted from the last visit; applies at the next sign-in or refresh')+
@@ -261,7 +264,7 @@ function ownerSettings(){
     '<div class="line">Latest verified block <b>'+(r?.height?r.height+' · '+time(r.effective):'—')+'</b></div><div class="line">Sources <b>'+esc(r?.sources||'—')+'</b></div>'+
     '<div class="line">Rate valid until <b>'+(r?.expires?time(r.expires):'—')+'</b></div><div class="line">Feed status <b>'+(t.mode!=='network'?'Not used in fixed mode':p?.issue?'<span class="tag warn">'+esc(p.issue)+'</span>':'<span class="tag">Healthy</span>')+'</b></div>'+
     '<div class="line">Ledger credits <b>'+creditEvery(t)+' · next '+nextCredit(t)+'</b></div><div class="line">Owner account <b>'+esc(owner.owner.email)+'</b></div><div class="line">Settings revision <b>'+(t.revision||'Defaults')+'</b></div></section></div>'+
-    '<section class="panel"><h2>Settings history</h2>'+list(['Revision','Changed','By','Mode','Price / MH/s','Days','Daily / MH/s','Referral','Refresh','Credits','Wallet sign-in','Request form','New addresses','New withdrawals'],owner.settings.map(s=>['#'+s.revision,time(s.changed),esc(s.email||s.actor),esc(s.mode),money(s.price),s.days,money(s.daily),s.commission/100+'%',s.minutes+' min',creditEvery(s),s.wallet_login?(s.wallet_verify?'On · signed':'On'):'Off',s.deposits_open?'On':'Paused',s.issue_addresses?'On':'Paused',s.withdrawals_open?'On':'Paused']),'Still using the default terms.')+'</section>';
+    '<section class="panel"><h2>Settings history</h2>'+list(['Revision','Changed','By','Mode','Price / MH/s','Days','Daily / MH/s','Referral','Refresh','Credits','Wallet sign-in','Request form','New addresses','New withdrawals','Auto limit (DOGE)','Batch size'],owner.settings.map(s=>['#'+s.revision,time(s.changed),esc(s.email||s.actor),esc(s.mode),money(s.price),s.days,money(s.daily),s.commission/100+'%',s.minutes+' min',creditEvery(s),s.wallet_login?(s.wallet_verify?'On · signed':'On'):'Off',s.deposits_open?'On':'Paused',s.issue_addresses?'On':'Paused',s.withdrawals_open?'On':'Paused',money(s.auto_withdraw_limit),s.payout_batch_size]),'Still using the default terms.')+'</section>';
 }
 function previewText(mode,price,days,daily){
   if(!(price>0&&days>0&&daily>=0))return '';
@@ -345,6 +348,20 @@ app.addEventListener('click',e=>{
   const p=e.target.closest('[data-owner-page]');if(p){ownerView.page[ownerSection]=Math.max(0,(ownerView.page[ownerSection]||0)+Number(p.dataset.ownerPage));render();app.querySelector('.owner-nav')?.scrollIntoView({block:'nearest'});return}
   if(e.target.closest('[data-owner-backup]')){setTimeout(()=>{ownerStale=true;render()},1500);return}
   const et=e.target.closest('[data-owner-email-test]');if(et){et.disabled=true;ownerSend('/api/admin/email-test',{id:crypto.randomUUID()},'Test email sent to '+owner.owner.email).then(()=>{et.disabled=false});return}
+  if(e.target.matches('[data-payout-page]')){
+    for(const box of app.querySelectorAll('[data-payout-id]'))box.checked=e.target.checked;
+    return;
+  }
+  const approve=e.target.closest('[data-approve-selected]');
+  if(approve){
+    const ids=Array.from(app.querySelectorAll('[data-payout-id]:checked'),box=>box.dataset.payoutId);
+    if(!ids.length)return note('Select at least one pending withdrawal.');
+    const sum=owner.rows.filter(row=>ids.includes(row.id)).reduce((total,row)=>total+row.amount,0);
+    if(!confirm('Approve '+ids.length+' withdrawals totaling '+money(sum)+' DOGE for payment?'))return;
+    approve.disabled=true;
+    ownerSend('/api/mining/review',{id:crypto.randomUUID(),action:'Approve selected',withdrawals:ids},'Selected withdrawals approved').finally(()=>{approve.disabled=false});
+    return;
+  }
   const jb=e.target.closest('[data-owner-jobs]');if(jb){jb.disabled=true;ownerSend('/api/admin/jobs',{id:crypto.randomUUID()},'Background jobs finished').then(()=>{jb.disabled=false});return}
   if(e.target.closest('[data-owner-reset]')){Object.assign(ownerView,{auditArea:'All',auditActor:'All',auditQuery:'',auditFrom:'',auditTo:''});resetPage();render()}
 });
@@ -392,6 +409,8 @@ app.addEventListener('submit',async e=>{
   }else if(f.classList.contains('owner-settings')){
     const body={id:crypto.randomUUID(),revision:owner.terms.revision,mode:el.mode.value};
     body.credit=Number(el.credit.value);body.wallet_login=Number(el.wallet_login.value);body.wallet_verify=Number(el.wallet_verify.value);if(el.deposits_open)body.deposits_open=Number(el.deposits_open.value);
+    if(el.auto_withdraw_limit)body.auto_withdraw_limit=Math.round(Number(el.auto_withdraw_limit.value)*1e6);
+    if(el.payout_batch_size)body.payout_batch_size=Number(el.payout_batch_size.value);
     if(el.issue_addresses)body.issue_addresses=Number(el.issue_addresses.value);
     body.withdrawals_open=Number(el.withdrawals_open.value);
     if(el.pending_deposits)body.pending_deposits=Number(el.pending_deposits.value);

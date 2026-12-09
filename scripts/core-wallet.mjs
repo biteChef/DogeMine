@@ -94,34 +94,79 @@ export async function openCoreWallet(sql, rpc, confirmations = 6, chain = 'main'
       sql.exec('COMMIT');
     } catch(error){sql.exec('ROLLBACK');throw error}
   }
-  async function approve(id, reviewer, now) {
-    await ready();
-    sql.prepare(`UPDATE mining_withdrawals SET status='Sending',reviewer=?,reviewed=?
-      WHERE id=? AND status='Pending' AND NOT EXISTS(SELECT 1 FROM mining_withdrawals WHERE status='Sending')`).run(reviewer,now,id);
-    return ['Sending','Paid'].includes(sql.prepare('SELECT status FROM mining_withdrawals WHERE id=?').get(id)?.status);
-  }
-  async function broadcast() {
-    const row = sql.prepare("SELECT * FROM mining_withdrawals WHERE status='Sending'").get();
-    if (!row) return;
-    let payout = sql.prepare('SELECT * FROM core_payouts WHERE withdrawal=?').get(row.id);
-    if (!payout) {
-      const unsigned = await rpc('createrawtransaction',[[],{[row.address]:row.amount/1e6}]);
-      const funded = await rpc('fundrawtransaction',[unsigned]);
-      const signed = await rpc('signrawtransaction',[funded.hex]);
-      if (!signed.complete) throw Error('Payout requires an unlocked signing wallet');
-      const {txid} = await rpc('decoderawtransaction',[signed.hex]);
-      if (!/^[a-f0-9]{64}$/.test(txid)) throw Error('Invalid signed transaction');
-      sql.prepare('INSERT INTO core_payouts VALUES(?,?,?) ON CONFLICT(withdrawal) DO NOTHING').run(row.id,signed.hex,txid);
-      payout = sql.prepare('SELECT * FROM core_payouts WHERE withdrawal=?').get(row.id);
-    }
-    // A restart or a lost RPC reply can only rebroadcast the same transaction.
+  function approve(ids, reviewer, now) {
+    const selected=Array.isArray(ids)?ids:[ids];
+    const find=sql.prepare('SELECT status FROM mining_withdrawals WHERE id=?');
+    const update=sql.prepare("UPDATE mining_withdrawals SET status='Approved',reviewer=?,reviewed=? WHERE id=? AND status='Pending'");
+    sql.exec('BEGIN IMMEDIATE');
     try {
-      if (await rpc('sendrawtransaction',[payout.raw]) !== payout.txid) throw Error('Unexpected txid');
-    } catch (error) {
-      const existing = await rpc('gettransaction',[payout.txid]);
-      if (existing.txid !== payout.txid || !(existing.confirmations >= 1)) throw error;
+      if(selected.some(id=>!['Pending','Approved','Sending','Paid'].includes(find.get(id)?.status))){
+        sql.exec('ROLLBACK');
+        return false;
+      }
+      for(const id of selected)update.run(reviewer,now,id);
+      sql.exec('COMMIT');
+      return true;
+    } catch(error){sql.exec('ROLLBACK');throw error}
+  }
+
+  function claimBatch() {
+    sql.exec('BEGIN IMMEDIATE');
+    try {
+      let batch=sql.prepare('SELECT * FROM core_batches WHERE finished=0').get();
+      if(!batch){
+        // Resume any pre-upgrade single payout first, including its original signed bytes.
+        const legacy=sql.prepare("SELECT id FROM mining_withdrawals WHERE status='Sending' AND batch_id IS NULL LIMIT 1").get();
+        const limit=sql.prepare('SELECT payout_batch_size FROM mining_settings ORDER BY revision DESC LIMIT 1').get()?.payout_batch_size??30;
+        const rows=legacy?[legacy]:sql.prepare(`SELECT w.id FROM mining_withdrawals w WHERE w.status='Approved'
+          AND COALESCE((SELECT status FROM account_status WHERE account=w.owner ORDER BY seq DESC LIMIT 1),'Active')<>'Frozen'
+          ORDER BY w.created,w.id LIMIT ?`).all(limit);
+        if(rows.length){
+          const signed=legacy && sql.prepare('SELECT raw,txid FROM core_payouts WHERE withdrawal=?').get(legacy.id);
+          batch={id:crypto.randomUUID(),raw:signed?.raw??null,txid:signed?.txid??null};
+          sql.prepare('INSERT INTO core_batches(id,raw,txid) VALUES(?,?,?)').run(batch.id,batch.raw,batch.txid);
+          const assign=sql.prepare("UPDATE mining_withdrawals SET batch_id=?,status='Sending' WHERE id=?");
+          for(const row of rows)assign.run(batch.id,row.id);
+        }
+      }
+      sql.exec('COMMIT');
+      return batch;
+    } catch(error){sql.exec('ROLLBACK');throw error}
+  }
+
+  async function broadcast() {
+    let batch=claimBatch();
+    if(!batch)return;
+    const rows=sql.prepare('SELECT address,amount FROM mining_withdrawals WHERE batch_id=? ORDER BY id').all(batch.id);
+    if(!batch.raw){
+      const amounts=new Map();
+      for(const row of rows)amounts.set(row.address,(amounts.get(row.address)??0)+row.amount);
+      const outputs=Object.fromEntries(Array.from(amounts,([address,micro])=>[address,micro/1e6]));
+      const unsigned=await rpc('createrawtransaction',[[],outputs]);
+      const funded=await rpc('fundrawtransaction',[unsigned]);
+      const signed=await rpc('signrawtransaction',[funded.hex]);
+      if(!signed.complete)throw Error('Payout requires an unlocked signing wallet');
+      const {txid}=await rpc('decoderawtransaction',[signed.hex]);
+      if(!/^[a-f0-9]{64}$/.test(txid))throw Error('Invalid signed transaction');
+      sql.prepare('UPDATE core_batches SET raw=?,txid=? WHERE id=? AND raw IS NULL').run(signed.hex,txid,batch.id);
+      batch=sql.prepare('SELECT * FROM core_batches WHERE id=?').get(batch.id);
+      if(batch.finished)return;
     }
-    sql.prepare("UPDATE mining_withdrawals SET status='Paid',receipt=? WHERE id=? AND status='Sending'").run(payout.txid,row.id);
+    try {
+      if(await rpc('sendrawtransaction',[batch.raw])!==batch.txid)throw Error('Unexpected txid');
+    } catch(error){
+      const existing=await rpc('gettransaction',[batch.txid]);
+      if(existing.txid!==batch.txid || !(existing.confirmations>=1))throw error;
+    }
+    sql.exec('BEGIN IMMEDIATE');
+    try {
+      // receipt is unique in older ledgers. Every member also carries the shared on-chain txid.
+      sql.prepare(`UPDATE mining_withdrawals SET status='Paid',chain_txid=?,
+        receipt=CASE WHEN ?=1 THEN ? ELSE ?||':'||id END WHERE batch_id=? AND status='Sending'`)
+        .run(batch.txid,rows.length,batch.txid,batch.txid,batch.id);
+      sql.prepare('UPDATE core_batches SET finished=1 WHERE id=?').run(batch.id);
+      sql.exec('COMMIT');
+    } catch(error){sql.exec('ROLLBACK');throw error}
   }
   async function poll() {
     await ready();

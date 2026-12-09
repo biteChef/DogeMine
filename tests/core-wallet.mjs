@@ -57,10 +57,65 @@ test('pruned Core settles an invoice and recovers a lost payout reply', {skip:!p
       return result;
     };
     await assert.rejects((await openCoreWallet(sql,lost,2,'regtest')).poll());
-    const signed=sql.prepare('SELECT txid FROM core_payouts').get().txid;
+    // Model an outstanding payout journal restored from the previous single-send schema.
+    const prior=sql.prepare('SELECT raw,txid FROM core_batches').get();
+    const signed=prior.txid;
+    sql.prepare("INSERT INTO core_payouts(withdrawal,raw,txid) VALUES('w',?,?)").run(prior.raw,signed);
+    sql.exec("UPDATE mining_withdrawals SET batch_id=NULL WHERE id='w'; DELETE FROM core_batches");
     await rpc('generate',[1]);
     await (await openCoreWallet(sql,rpc,2,'regtest')).poll();
     assert.deepEqual({...sql.prepare('SELECT status,receipt FROM mining_withdrawals').get()},{status:'Paid',receipt:signed});
     assert.equal(await rpc('getreceivedbyaddress',[destination,1]),0.5);
+  } finally {sql.close()}
+});
+
+test('Core batches 30 approvals, retains overflow, and resumes the same transaction after restart',
+  {skip:!process.env.DOGE_REGTEST_URL},async()=>{
+  const rpc=coreRpc({...process.env,DOGE_RPC_URL:process.env.DOGE_REGTEST_URL});
+  assert.equal((await rpc('getblockchaininfo')).chain,'regtest');
+  await rpc('generate',[125]);
+  const {sql}=await openDatabase(':memory:',{log:()=>{}});
+  try {
+    const wallet=await openCoreWallet(sql,rpc,2,'regtest');
+    sql.exec("INSERT INTO accounts(id,email,created_at) VALUES('a','a@example.invalid',0)");
+    const request=sql.prepare("INSERT INTO mining_withdrawals(id,owner,address,amount,created) VALUES(?,'a',?,?,?)");
+    const setting=sql.prepare(`INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission,auto_withdraw_limit,payout_batch_size)
+      VALUES(?,'owner',0,'fixed',20,1000000,365,2850,0,?,30)`);
+    const recipients=[await rpc('getnewaddress'),await rpc('getnewaddress')];
+    request.run('before',recipients[0],500000,0);
+    setting.run('enable',500000);
+    for(let index=0;index<31;index++)request.run('auto-'+index,recipients[index%2],500000,index+1);
+    request.run('larger',recipients[0],500001,50);
+    const statuses=sql.prepare('SELECT status FROM mining_withdrawals WHERE id=?');
+    assert.equal(statuses.get('before').status,'Pending');
+    assert.equal(statuses.get('larger').status,'Pending');
+    assert.equal(sql.prepare("SELECT COUNT(*) n FROM mining_withdrawals WHERE status='Approved' AND reviewer='automatic'").get().n,31);
+    assert.equal(wallet.approve(['larger','missing'],'owner',Date.now()),false);
+    assert.equal(statuses.get('larger').status,'Pending');
+    const disconnect=async(method,args)=>{
+      if(method==='gettransaction')throw Error('disconnected');
+      const value=await rpc(method,args);
+      if(method==='sendrawtransaction')throw Error('lost reply');
+      return value;
+    };
+    await assert.rejects((await openCoreWallet(sql,disconnect,2,'regtest')).poll());
+    const first=sql.prepare('SELECT * FROM core_batches').get();
+    assert.ok(first.raw);
+    assert.equal(sql.prepare("SELECT count(*) n FROM mining_withdrawals WHERE status='Sending'").get().n,30);
+    await rpc('generate',[1]);
+    await (await openCoreWallet(sql,rpc,2,'regtest')).poll();
+    assert.equal(sql.prepare("SELECT count(*) n FROM mining_withdrawals WHERE status='Paid' AND chain_txid=?").get(first.txid).n,30);
+    assert.equal(await rpc('getreceivedbyaddress',[recipients[0],1]),7.5);
+    assert.equal(await rpc('getreceivedbyaddress',[recipients[1],1]),7.5);
+    assert.equal(sql.prepare("SELECT count(*) n FROM mining_withdrawals WHERE status='Approved'").get().n,1);
+    assert.ok(wallet.approve(['larger','before'],'owner',Date.now()));
+    assert.ok(wallet.approve(['larger','before'],'owner',Date.now()));
+    await wallet.poll();
+    await rpc('generate',[1]);
+    await wallet.poll();
+    assert.equal(sql.prepare("SELECT count(*) n FROM mining_withdrawals WHERE status='Paid'").get().n,33);
+    assert.equal(sql.prepare('SELECT count(*) n FROM core_batches WHERE finished=1').get().n,2);
+    assert.equal(await rpc('getreceivedbyaddress',[recipients[0],1]),9.000001);
+    assert.equal(await rpc('getreceivedbyaddress',[recipients[1],1]),7.5);
   } finally {sql.close()}
 });
