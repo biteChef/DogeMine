@@ -12,6 +12,7 @@
 // Development only: never expose this server to other machines.
 import {existsSync,rmSync} from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {runJobs} from '../worker/jobs.mjs';
 import {appFetch} from '../worker/app.mjs';
 import {root,requireNode,openDatabase,folderStore,diskAssets,serveNode} from './node-runtime.mjs';
@@ -19,12 +20,15 @@ import {root,requireNode,openDatabase,folderStore,diskAssets,serveNode} from './
 requireNode('npm run dev');
 const port=Number(process.env.PORT)||8787;
 const ownerEmail=(process.env.DOGEMINE_OWNER_EMAIL||'owner@dogemine.local').toLowerCase();
+const paymentMode=process.env.DOGEMINE_DEV_PAYMENTS||'preview';
+if(!['preview','demo'].includes(paymentMode))throw Error('DOGEMINE_DEV_PAYMENTS must be preview or demo');
 const dataDir=path.join(root,'.dev-data'),dbFile=process.env.DOGEMINE_DB?path.resolve(process.env.DOGEMINE_DB):path.join(dataDir,'dogemine.sqlite');
 
 // ── Database: SQLite file with a D1-shaped wrapper ─────────────────────────
 if(process.env.RESET)for(const f of [dbFile,dbFile+'-wal',dbFile+'-shm'])rmSync(f,{force:true});
 const fresh=!existsSync(dbFile);
-const {DB}=await openDatabase(dbFile);
+const {DB,sql}=await openDatabase(dbFile);
+if(sql.prepare('SELECT 1 FROM core_wallet').get())throw Error('Use a demo database for local previews.');
 
 // ── Local stand-in for the Supabase email-code provider ────────────────────
 const codes=new Map();
@@ -50,12 +54,17 @@ const emailEnv=process.env.RESEND_API_KEY?{RESEND_API_KEY:process.env.RESEND_API
 const folder=folderStore(path.join(dataDir,'backups'));
 const env={...emailEnv,BACKUPS:folder,DOGEMINE_BACKUP_DAYS:process.env.DOGEMINE_BACKUP_DAYS,DOGEMINE_SITE_URL:process.env.DOGEMINE_SITE_URL||'http://localhost:'+port,DB,SUPABASE_URL:'http://auth.local',SUPABASE_PUBLISHABLE_KEY:'local-dev',DOGEMINE_OWNER_EMAIL:ownerEmail};
 
+if(paymentMode==='preview'){
+  env.previewDepositAddress=id=>'DOGEMINE-PREVIEW-'+createHash('sha256').update(id).digest('hex').slice(0,22);
+}
 const handle=request=>appFetch(request,env,{asset:diskAssets(),send:localAuth});
 const jobMinutes=Math.max(1,Number(process.env.JOB_MINUTES)||5);
 await serveNode(handle,{port,host:'127.0.0.1',devCookies:true,log:(req,status)=>{if(req.url.startsWith('/api/'))console.log('  '+req.method+' '+req.url+' → '+status)}});
 console.log(`
   DogeMine dev server${fresh?' (new database)':''}
   ─────────────────────────────────────────────
+  Wallet mode        ${paymentMode}
+  Deposit page       http://localhost:${port}/mining-account#deposit
   Landing page       http://localhost:${port}/
   Shared dashboard   http://localhost:${port}/mining-account
   Owner email        ${ownerEmail}   (sign in with this to see Admin)

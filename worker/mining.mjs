@@ -124,7 +124,7 @@ export async function sharedMining(req,env,user,route,now){
     try{depositAddress=await env.core.accountAddress(user.id,decodeURIComponent(req.headers.get('X-DogeMine-Referral')||''))}
     catch{console.warn('Unable to load account deposit address')}
   }
-  return result({depositAddress,livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account,notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
+  return result({depositAddress:depositAddress??env.previewDepositAddress?.(user.id),depositPreview:Boolean(env.previewDepositAddress),livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account,notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
     contracts:await list(contractView+' WHERE c.owner=?',user.id),
     managed:staff?await list('SELECT m.*,(SELECT email FROM accounts WHERE id=m.owner) AS email FROM ('+contractView+') m ORDER BY m.start DESC'):[],
     deposits:await list(env.core?'SELECT d.*,i.address FROM mining_deposits d LEFT JOIN core_invoices i ON i.deposit=d.id WHERE d.owner=? ORDER BY created DESC':'SELECT * FROM mining_deposits WHERE owner=? ORDER BY created DESC',user.id),
