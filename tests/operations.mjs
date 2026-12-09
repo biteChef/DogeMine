@@ -174,7 +174,7 @@ test('owner backups include the ledger but never sessions, and are logged',async
   const res=await api('admin/backup',null,owner);
   assert.match(res.headers.get('Content-Disposition'),/attachment; filename="dogemine-backup-/);
   const backup=await res.json();
-  assert.equal(backup.format,'dogemine-backup');assert.equal(backup.schema,'0013_account_addresses');
+  assert.equal(backup.format,'dogemine-backup');assert.equal(backup.schema,'0014_payment_controls');
   assert.equal(backup.tables.demo_ledger.length,1);assert.equal(backup.tables.accounts.length,2);
   assert.ok(!('sessions' in backup.tables)&&!('auth_requests' in backup.tables));
   assert.ok((await json('admin?view=audit',null,owner)).rows.some(x=>x.action==='Backup downloaded'));

@@ -90,7 +90,7 @@ function ownerOverview(){
   return '<h1 class="sr-only">Owner console overview</h1><div class="kpis">'+
       kpi('Accounts',k.accounts,k.newAccounts+' new this week','referral')+
       kpi('Active hashrate',formatHash(c.hashrate),plural(c.running||0,'mining contract'),'mining')+
-      kpi('User balances',money(k.liabilities),'credited demo DOGE · '+creditEvery(owner.terms).toLowerCase(),'wallet')+
+      kpi('User balances',money(k.liabilities),'credited DOGE · '+creditEvery(owner.terms).toLowerCase(),'wallet')+
       kpi('Daily payout',money(c.payout),'DOGE per day at current rates','coins')+
       kpi('Deposits confirmed',money(dep.amount),plural(dep.count,'deposit')+' · '+money(p.depositAmount)+' pending','deposit')+
       kpi('Withdrawals paid',money(p.paidAmount),p.paid+' paid · '+money(p.withdrawalAmount)+' reserved','withdraw')+
@@ -117,7 +117,7 @@ function flowChart(){
   return '<section class="panel"><div class="head"><h2>Daily flows</h2>'+filterTabs(['14D','30D'],n+'D','flow','Chart period')+'</div>'+
     '<div class="legend">'+series.map(([,c,l],i)=>'<span><i style="background:'+c+'" aria-hidden="true"></i>'+l+' · <b>'+money(totals[i])+'</b></span>').join('')+'</div>'+
     '<div class="chart-body"><div class="scale" aria-hidden="true"><span>'+(peak/1e6).toLocaleString('en-US',{maximumFractionDigits:2})+'</span><span>'+(peak/2e6).toLocaleString('en-US',{maximumFractionDigits:2})+'</span><span>0</span></div>'+
-    '<svg class="bars" viewBox="0 0 700 155" preserveAspectRatio="none" role="img" aria-label="Daily deposits, withdrawals and mining rewards in demo DOGE. The table below lists each day."><path d="M0 10h700M0 80h700M0 150h700" stroke="#e7dfd2"/>'+bars+'</svg></div>'+
+    '<svg class="bars" viewBox="0 0 700 155" preserveAspectRatio="none" role="img" aria-label="Daily deposits, withdrawals and mining rewards in DOGE. The table below lists each day."><path d="M0 10h700M0 80h700M0 150h700" stroke="#e7dfd2"/>'+bars+'</svg></div>'+
     '<div class="axis" aria-hidden="true"><span>'+date(days[0].t)+'</span><span>Today</span></div>'+
     '<details><summary>Daily amounts</summary>'+table(['Date','Deposits','Withdrawals','Rewards'],days.slice().reverse().map(d=>[date(d.t),money(d.dep),money(d.wd),money(d.rw)]))+'</details></section>';
 }
@@ -138,14 +138,14 @@ function accountDetail(){
   return back+
     '<section class="panel"><div class="head"><div><h2>'+esc(name)+'</h2><small class="admin-id">'+esc(id)+'</small></div><button type="button" data-action="copy" data-value="'+esc(id)+'">'+icon('copy')+' Copy ID</button></div>'+
     (a.wallet?'<div class="line">Signed up with <b>Dogecoin address</b></div><div class="line">Withdrawal address <b><span class="admin-id">'+esc(a.wallet)+'</span> <span class="tag muted">Permanent</span></b></div>':'')+'<div class="line">Joined <b>'+time(a.created_at)+'</b></div><div class="line">Referred by <b>'+(owner.sponsor?accountLink(owner.sponsor.id,owner.sponsor.email||owner.sponsor.wallet):'—')+'</b></div><div class="line">Referred accounts <b>'+(owner.referred.map(r=>accountLink(r.id,r.email||r.wallet)).join(', ')||'—')+'</b></div></section>'+
-    '<div class="kpis">'+kpi('Balance',money(a.balance),'demo DOGE')+kpi('Active hashrate',formatHash(a.hashrate),plural(owner.contracts.length,'contract'))+kpi('Deposited',money(a.deposited),deps.filter(d=>!d.confirmed).length+' pending')+kpi('Withdrawn',money(a.withdrawn),wds.filter(w=>w.status==='Pending').length+' pending')+'</div>'+
+    '<div class="kpis">'+kpi('Balance',money(a.balance),'DOGE')+kpi('Active hashrate',formatHash(a.hashrate),plural(owner.contracts.length,'contract'))+kpi('Deposited',money(a.deposited),deps.filter(d=>!d.confirmed).length+' pending')+kpi('Withdrawn',money(a.withdrawn),wds.filter(w=>w.status==='Pending').length+' pending')+'</div>'+
     accountControls(a)+
-    (can('money')?'<section class="panel"><h2>Adjust balance</h2><p class="helptext" id="adjust-help">Credit or deduct demo DOGE. Use a minus sign to deduct. Every adjustment is recorded in the audit log.</p><form class="row owner-adjust" data-account="'+esc(id)+'" aria-describedby="adjust-help"><label>Amount (DOGE)<input name="amount" required placeholder="e.g. 5 or -2.5" inputmode="decimal" pattern="-?[0-9]{1,7}(\\.[0-9]{1,6})?"></label><label>Reason<input name="reason" required maxlength="200" placeholder="Visible in the audit log" style="width:320px"></label><button class="gold">Record adjustment</button></form></section>':'')+
+    (can('money')?'<section class="panel"><h2>Adjust balance</h2><p class="helptext" id="adjust-help">Credit or deduct DOGE. Use a minus sign to deduct. Every adjustment is recorded in the audit log.</p><form class="row owner-adjust" data-account="'+esc(id)+'" aria-describedby="adjust-help"><label>Amount (DOGE)<input name="amount" required placeholder="e.g. 5 or -2.5" inputmode="decimal" pattern="-?[0-9]{1,7}(\\.[0-9]{1,6})?"></label><label>Reason<input name="reason" required maxlength="200" placeholder="Visible in the audit log" style="width:320px"></label><button class="gold">Record adjustment</button></form></section>':'')+
     '<section class="panel"><h2>Contracts</h2>'+contractForms(owner.contracts,'This account has no contracts.')+'</section>'+
     '<div class="split"><section class="panel"><h2>Deposits</h2>'+list(['Requested','DOGE','Status'],deps.map(d=>[time(d.created),money(d.amount),statusTag(d.confirmed?'Confirmed':'Pending')]),'No deposits.')+'</section>'+
     '<section class="panel"><h2>Withdrawals</h2>'+list(['Requested','DOGE','Status'],wds.map(w=>[time(w.created),money(w.amount),statusTag(w.status)+(w.receipt?'<small class="admin-id">'+esc(w.receipt)+'</small>':'')]),'No withdrawals.')+'</section></div>'+
     '<section class="panel"><h2>Support tickets</h2>'+list(['Subject','Status','Updated'],owner.tickets.map(t=>['<a href="#admin/support/'+encodeURIComponent(t.id)+'">'+esc(t.subject)+'</a>',statusTag(t.status),ago(t.updated)]),'No tickets.')+'</section>'+
-    '<section class="panel"><h2>Ledger</h2>'+list(['Date','Entry','DOGE','Reference'],owner.ledger.map(x=>[time(x.created_at),esc(x.description),amountTag(x.amount_micro),'<span class="admin-id">'+esc(x.reference)+'</span>']),'No ledger entries.')+(owner.ledger.length>=200?'<p class="helptext">Showing the latest 200 entries. The full ledger is in a backup.</p>':'')+'</section>';
+    '<section class="panel"><h2>Ledger</h2>'+list(['Date','Entry','DOGE','Reference'],owner.ledger.map(x=>[time(x.created_at),esc(x.description==='Confirmed demo deposit'?'Confirmed deposit':x.description),amountTag(x.amount_micro),'<span class="admin-id">'+esc(x.reference)+'</span>']),'No ledger entries.')+(owner.ledger.length>=200?'<p class="helptext">Showing the latest 200 entries. The full ledger is in a backup.</p>':'')+'</section>';
 }
 function accountControls(a){
   const frozen=a.status==='Frozen',history=owner.statusHistory||[],notes=owner.notes||[];
@@ -233,6 +233,9 @@ function ownerAudit(){
     list(['Time','Actor','Action','Account','DOGE','Details'],owner.rows.map(x=>[time(x.at),esc(x.actor_email||'—'),'<b>'+esc(x.action)+'</b><small class="admin-id">'+esc(x.area)+' · '+short(x.target)+'</small>',x.account?accountLink(x.account,x.account_email):'—',x.amount==null?'—':amountTag(x.amount),'<span class="wrapcell">'+esc(x.detail||'')+'</span>']),'No audit entries match these filters.')+
     pager(owner,'entries')+'</section>';
 }
+function paymentSwitch(label,name,value,hint){
+  return '<label>'+label+'<select name="'+name+'"><option value="1" '+(value?'selected':'')+'>On</option><option value="0" '+(value?'':'selected')+'>Off</option></select><small>'+hint+'</small></label>';
+}
 function ownerSettings(){
   const t=owner.terms,field=(label,name,value,attrs,help)=>'<label>'+label+'<input name="'+name+'" type="number" required value="'+value+'" '+attrs+'>'+(help?'<small>'+help+'</small>':'')+'</label>';
   const r=owner.rate,p=owner.poll;
@@ -244,11 +247,13 @@ function ownerSettings(){
     field('Network refresh interval (minutes)','minutes',t.minutes,'min="1" max="1440"','Used in network mode')+
     '<fieldset class="limits"><legend>Limits &amp; security</legend>'+
     field('Sign-in codes per email per hour','otp_hour',t.otp_hour,'min="1" max="100"','A network address may request four times this')+
-    field('Pending deposit requests per account','pending_deposits',t.pending_deposits,'min="1" max="100"')+
+    ((snap.livePayments||snap.depositPreview)?'':field('Pending simulated deposit requests per account','pending_deposits',t.pending_deposits,'min="1" max="100"'))+
+    ((snap.livePayments||snap.depositPreview)?paymentSwitch('Issue new deposit addresses','issue_addresses',t.issue_addresses,'Existing addresses and QR codes stay available. Payments to them continue to credit.'):'')+
+    paymentSwitch('Accept new withdrawal requests','withdrawals_open',t.withdrawals_open,'Pending requests can still be reviewed. Approved payouts continue processing.')+
     field('Minimum withdrawal (DOGE)','min_withdraw',t.min_withdraw/1e6,'min="0" step=".000001"')+
     field('Withdrawal limit per 24 hours (DOGE)','daily_withdraw',t.daily_withdraw/1e6,'min=".000001" step=".000001"')+
     field('Stay signed in for (days)','session_days',t.session_days,'min="1" max="365"','Counted from the last visit; applies at the next sign-in or refresh')+
-    '<label>Demo deposit requests<select name="deposits_open"><option value="1" '+(t.deposits_open?'selected':'')+'>On: users can request demo deposits</option><option value="0" '+(t.deposits_open?'':'selected')+'>Off: deposit requests are paused</option></select><small>Turning this off hides the deposit form for everyone. Requests already waiting can still be confirmed, and existing contracts keep mining.</small></label>'+
+    (snap.livePayments?'<p><b>Dogecoin Core payments</b><br>Deposits credit automatically after '+esc(snap.confirmations)+' confirmations. The owner approves or declines pending payouts in Withdrawals.</p>':snap.depositPreview?'':'<label>Simulated deposit requests<select name="deposits_open"><option value="1" '+(t.deposits_open?'selected':'')+'>On: users can request simulated deposits</option><option value="0" '+(t.deposits_open?'':'selected')+'>Off: deposit requests are paused</option></select><small>Turning this off hides the deposit form for everyone. Requests already waiting can still be confirmed, and existing contracts keep mining.</small></label>')+
     '<label>Wallet sign-in (Dogecoin address)<select name="wallet_login"><option value="1" '+(t.wallet_login?'selected':'')+'>On: visitors can sign up with a Dogecoin address</option><option value="0" '+(t.wallet_login?'':'selected')+'>Off: email accounts only</option></select><small>A wallet account is a normal account whose sign-up address is its permanent withdrawal address. Turning this off stops new wallet sign-ins; existing sessions keep working.</small></label>'+
     '<label>Require signed message for wallet sign-in<select name="wallet_verify"><option value="0" '+(t.wallet_verify?'':'selected')+'>Off: the address alone signs in</option><option value="1" '+(t.wallet_verify?'selected':'')+'>On: users prove ownership by signing a message</option></select><small>When on, wallet users sign a one-time message in their Dogecoin wallet (Dogecoin Core: File → Sign message). Applies from the next sign-in.</small></label></fieldset>'+
     '<output class="purchase-preview" data-settings-preview>'+previewText(t.mode,t.price/1e6,t.days,t.daily/1e6)+'</output><button class="gold">Save mining settings</button><small style="display:block;margin-top:10px">New prices and terms apply to new purchases. Switching reward mode affects active contracts from the moment you save.</small></form></section>'+
@@ -256,7 +261,7 @@ function ownerSettings(){
     '<div class="line">Latest verified block <b>'+(r?.height?r.height+' · '+time(r.effective):'—')+'</b></div><div class="line">Sources <b>'+esc(r?.sources||'—')+'</b></div>'+
     '<div class="line">Rate valid until <b>'+(r?.expires?time(r.expires):'—')+'</b></div><div class="line">Feed status <b>'+(t.mode!=='network'?'Not used in fixed mode':p?.issue?'<span class="tag warn">'+esc(p.issue)+'</span>':'<span class="tag">Healthy</span>')+'</b></div>'+
     '<div class="line">Ledger credits <b>'+creditEvery(t)+' · next '+nextCredit(t)+'</b></div><div class="line">Owner account <b>'+esc(owner.owner.email)+'</b></div><div class="line">Settings revision <b>'+(t.revision||'Defaults')+'</b></div></section></div>'+
-    '<section class="panel"><h2>Settings history</h2>'+list(['Revision','Changed','By','Mode','Price / MH/s','Days','Daily / MH/s','Referral','Refresh','Credits','Wallet sign-in','Deposits'],owner.settings.map(s=>['#'+s.revision,time(s.changed),esc(s.email||s.actor),esc(s.mode),money(s.price),s.days,money(s.daily),s.commission/100+'%',s.minutes+' min',creditEvery(s),s.wallet_login?(s.wallet_verify?'On · signed':'On'):'Off',s.deposits_open?'On':'Paused']),'Still using the default terms.')+'</section>';
+    '<section class="panel"><h2>Settings history</h2>'+list(['Revision','Changed','By','Mode','Price / MH/s','Days','Daily / MH/s','Referral','Refresh','Credits','Wallet sign-in','Request form','New addresses','New withdrawals'],owner.settings.map(s=>['#'+s.revision,time(s.changed),esc(s.email||s.actor),esc(s.mode),money(s.price),s.days,money(s.daily),s.commission/100+'%',s.minutes+' min',creditEvery(s),s.wallet_login?(s.wallet_verify?'On · signed':'On'):'Off',s.deposits_open?'On':'Paused',s.issue_addresses?'On':'Paused',s.withdrawals_open?'On':'Paused']),'Still using the default terms.')+'</section>';
 }
 function previewText(mode,price,days,daily){
   if(!(price>0&&days>0&&daily>=0))return '';
@@ -386,8 +391,11 @@ app.addEventListener('submit',async e=>{
     lock();if(!await ownerSend('/api/admin/staff',{id:crypto.randomUUID(),email,role},role==='Removed'?'Removed from team':email+' is now '+role))unlock();
   }else if(f.classList.contains('owner-settings')){
     const body={id:crypto.randomUUID(),revision:owner.terms.revision,mode:el.mode.value};
-    body.credit=Number(el.credit.value);body.wallet_login=Number(el.wallet_login.value);body.wallet_verify=Number(el.wallet_verify.value);body.deposits_open=Number(el.deposits_open.value);
-    for(const k of ['minutes','price','days','daily','commission','otp_hour','pending_deposits','min_withdraw','daily_withdraw','session_days'])body[k]=Math.round(Number(el[k].value)*(['price','daily','min_withdraw','daily_withdraw'].includes(k)?1e6:k==='commission'?100:1));
+    body.credit=Number(el.credit.value);body.wallet_login=Number(el.wallet_login.value);body.wallet_verify=Number(el.wallet_verify.value);if(el.deposits_open)body.deposits_open=Number(el.deposits_open.value);
+    if(el.issue_addresses)body.issue_addresses=Number(el.issue_addresses.value);
+    body.withdrawals_open=Number(el.withdrawals_open.value);
+    if(el.pending_deposits)body.pending_deposits=Number(el.pending_deposits.value);
+    for(const k of ['minutes','price','days','daily','commission','otp_hour','min_withdraw','daily_withdraw','session_days'])body[k]=Math.round(Number(el[k].value)*(['price','daily','min_withdraw','daily_withdraw'].includes(k)?1e6:k==='commission'?100:1));
     lock();if(!await ownerSend('/api/mining/settings',body,'Mining settings saved'))unlock();
   }
 });

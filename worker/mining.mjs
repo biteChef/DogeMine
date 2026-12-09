@@ -57,10 +57,12 @@ export async function sharedMining(req,env,user,route,now){
     if(!admin)return ownerOnly();
     const {mode,minutes,price,days,daily,commission}=data,credit=data.credit??terms.credit??60;
     const limits={otp_hour:data.otp_hour??terms.otp_hour,pending_deposits:data.pending_deposits??terms.pending_deposits,min_withdraw:data.min_withdraw??terms.min_withdraw,daily_withdraw:data.daily_withdraw??terms.daily_withdraw,session_days:data.session_days??terms.session_days,wallet_login:data.wallet_login??terms.wallet_login,wallet_verify:data.wallet_verify??terms.wallet_verify,deposits_open:data.deposits_open??terms.deposits_open??1};
+    const issueAddresses=data.issue_addresses??terms.issue_addresses, withdrawalsOpen=data.withdrawals_open??terms.withdrawals_open;
+    if(![0,1].includes(issueAddresses)||![0,1].includes(withdrawalsOpen))return result({error:'Invalid payment controls.'},400);
     const between=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
     if(!['fixed','network'].includes(mode)||!between(minutes,1,1440)||!between(price,1,1e12)||!between(days,1,36500)||!between(daily,0,1e9)||!between(commission,0,10000)||!creditPeriods.includes(credit))return result({error:'Invalid contract settings.'},400);
     if(!between(limits.otp_hour,1,100)||!between(limits.pending_deposits,1,100)||!between(limits.min_withdraw,0,1e12)||!between(limits.daily_withdraw,1,1e15)||!between(limits.session_days,1,365)||limits.min_withdraw>limits.daily_withdraw||![0,1].includes(limits.wallet_login)||![0,1].includes(limits.wallet_verify)||![0,1].includes(limits.deposits_open))return result({error:'Invalid limits.'},400);
-    await query('INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission,credit,otp_hour,pending_deposits,min_withdraw,daily_withdraw,session_days,wallet_login,wallet_verify,deposits_open) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(revision) FROM mining_settings),0)=? ON CONFLICT(request_id) DO NOTHING',id,user.id,now,mode,minutes,price,days,daily,commission,credit,limits.otp_hour,limits.pending_deposits,limits.min_withdraw,limits.daily_withdraw,limits.session_days,limits.wallet_login,limits.wallet_verify,limits.deposits_open,data.revision).run();
+    await query('INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission,credit,otp_hour,pending_deposits,min_withdraw,daily_withdraw,session_days,wallet_login,wallet_verify,deposits_open,issue_addresses,withdrawals_open) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(revision) FROM mining_settings),0)=? ON CONFLICT(request_id) DO NOTHING',id,user.id,now,mode,minutes,price,days,daily,commission,credit,limits.otp_hour,limits.pending_deposits,limits.min_withdraw,limits.daily_withdraw,limits.session_days,limits.wallet_login,limits.wallet_verify,limits.deposits_open,issueAddresses,withdrawalsOpen,data.revision).run();
     if(!await query('SELECT revision FROM mining_settings WHERE request_id=?',id).first())return result({error:'Settings changed. Refresh and retry.'},409);
     terms=await ledgerTerms(env.DB);
   }else if(route==='/api/mining/deposit'){
@@ -89,10 +91,11 @@ export async function sharedMining(req,env,user,route,now){
     if(state.status==='Frozen')return result({error:'Your account is frozen: '+state.reason+'. Contact support from the Help page.'},423);
     const fresh=!await query('SELECT id FROM mining_withdrawals WHERE id=?',id).first(),since=now-86400000;
     const usedToday=async()=>(await query("SELECT COALESCE(SUM(amount),0) AS n FROM mining_withdrawals WHERE owner=? AND created>? AND status<>'Declined'",user.id,since).first()).n;
+    if(fresh&&!terms.withdrawals_open)return result({error:'New withdrawal requests are temporarily paused.'},403);
     if(fresh&&amount<terms.min_withdraw)return result({error:'The minimum withdrawal is '+(terms.min_withdraw/units).toFixed(6)+' DOGE.'},400);
     if(fresh&&await usedToday()+amount>terms.daily_withdraw)return result({error:'This exceeds the daily withdrawal limit of '+(terms.daily_withdraw/units).toFixed(6)+' DOGE. Available in the next 24 hours: '+(Math.max(0,terms.daily_withdraw-await usedToday())/units).toFixed(6)+' DOGE.'},429);
     await env.DB.batch([settle,query(`INSERT INTO mining_withdrawals(id,owner,amount,address,created) SELECT ?,?,?,?,?
-      WHERE (SELECT COALESCE(SUM(amount_micro),0) FROM demo_ledger WHERE account_id=?)>=?
+      WHERE COALESCE((SELECT withdrawals_open FROM mining_settings ORDER BY revision DESC LIMIT 1),1)=1 AND (SELECT COALESCE(SUM(amount_micro),0) FROM demo_ledger WHERE account_id=?)>=?
       AND (SELECT COALESCE(SUM(amount),0) FROM mining_withdrawals WHERE owner=? AND created>? AND status<>'Declined')+?<=? ON CONFLICT(id) DO NOTHING`,id,user.id,amount,address,now,user.id,amount,user.id,since,amount,terms.daily_withdraw)]);
     if(!await query('SELECT id FROM mining_withdrawals WHERE id=? AND owner=? AND amount=? AND address=?',id,user.id,amount,address).first())return result({error:'Insufficient available balance or conflicting request.'},409);
   }else if(route==='/api/mining/review'){
@@ -105,7 +108,7 @@ export async function sharedMining(req,env,user,route,now){
       if(!await query('SELECT id FROM mining_deposits WHERE id=? AND confirmed IS NOT NULL',id).first())return result({error:'Unknown deposit.'},404);
     }else{
       const receipt=String(data.receipt||'').trim();
-      if(!['Paid','Declined'].includes(data.action)||data.action==='Paid'&&(!receipt||receipt.length>150))return result({error:'A demo payment reference is required to mark a request paid.'},400);
+      if(!['Paid','Declined'].includes(data.action)||data.action==='Paid'&&(!receipt||receipt.length>150))return result({error:'A payment reference is required to mark a request paid.'},400);
       await query("UPDATE mining_withdrawals SET status=?,reviewer=?,reviewed=?,receipt=? WHERE id=? AND status='Pending' AND NOT EXISTS (SELECT 1 FROM mining_withdrawals WHERE receipt=?)",data.action,user.id,now,data.action==='Paid'?receipt:null,id,data.action==='Paid'?receipt:null).run();
       if(!await query('SELECT id FROM mining_withdrawals WHERE id=? AND status=? AND receipt IS ?',id,data.action,data.action==='Paid'?receipt:null).first())return result({error:'Request already reviewed or reference already used.'},409);
     }
@@ -120,11 +123,12 @@ export async function sharedMining(req,env,user,route,now){
   const unread=(await query('SELECT COUNT(*) AS n FROM notifications WHERE account=? AND read_at IS NULL',user.id).first()).n;
   const account=await accountState(env.DB,user.id);
   let depositAddress=null;
-  if(env.core && terms.deposits_open && account.status!=='Frozen'){
+  if(env.core && account.status!=='Frozen'){
     try{depositAddress=await env.core.accountAddress(user.id,decodeURIComponent(req.headers.get('X-DogeMine-Referral')||''))}
     catch{console.warn('Unable to load account deposit address')}
   }
-  return result({depositAddress,livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account,notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
+  if(env.previewDepositAddress && account.status!=='Frozen')depositAddress=env.previewDepositAddress(user.id);
+  return result({depositAddress,depositPreview:Boolean(env.previewDepositAddress),livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account,notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
     contracts:await list(contractView+' WHERE c.owner=?',user.id),
     managed:staff?await list('SELECT m.*,(SELECT email FROM accounts WHERE id=m.owner) AS email FROM ('+contractView+') m ORDER BY m.start DESC'):[],
     deposits:await list(env.core?'SELECT d.*,i.address FROM mining_deposits d LEFT JOIN core_invoices i ON i.deposit=d.id WHERE d.owner=? ORDER BY created DESC':'SELECT * FROM mining_deposits WHERE owner=? ORDER BY created DESC',user.id),

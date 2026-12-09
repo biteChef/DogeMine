@@ -43,10 +43,16 @@ export async function openCoreWallet(sql, rpc, confirmations = 6, chain = 'main'
     const lookup=sql.prepare('SELECT address FROM core_addresses WHERE owner=?');
     const existing=lookup.get(owner);
     if(existing)return existing.address;
+    const issuanceEnabled=()=>sql.prepare('SELECT issue_addresses FROM mining_settings ORDER BY revision DESC LIMIT 1').get()?.issue_addresses!==0;
+    if(!issuanceEnabled())return null;
     await ready();
     const address=await rpc('getnewaddress');
     sql.exec('BEGIN IMMEDIATE');
     try {
+      if(!issuanceEnabled()){
+        sql.exec('COMMIT');
+        return lookup.get(owner)?.address??null;
+      }
       const referral=sponsor && sponsor!==owner && sql.prepare('SELECT 1 FROM accounts WHERE id=?').get(sponsor);
       sql.prepare('INSERT OR IGNORE INTO mining_referrals VALUES(?,?)').run(owner,referral?sponsor:null);
       sql.prepare('INSERT INTO core_addresses(owner,address) VALUES(?,?) ON CONFLICT(owner) DO NOTHING').run(owner,address);

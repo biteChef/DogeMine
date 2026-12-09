@@ -115,3 +115,9 @@ The archive uses staging commit 42363ae0bac9f0c70ca43c13fdac3663ebd032e4. Compar
 4. Run fixed-rate invite-only testing first. Add the unattended scheduler and verify a 24-hour closed-browser run, stale-feed behavior and recovery before enabling network mode for testers.
 
 For real deposits and withdrawals on the self-hosted server, see [Dogecoin Core payments](docs/dogecoin-core.md).
+
+### Preview the deposit page locally
+
+Run `npm run dev`, sign in locally, then open http://localhost:8787/mining-account#deposit. The default preview shows a reusable account-specific QR code and copyable preview address. The preview cannot receive coins.
+
+For the older deposit-request demo use `DOGEMINE_DEV_PAYMENTS=demo npm run dev`.

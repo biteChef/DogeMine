@@ -194,7 +194,7 @@ export async function accountApi(req,env,send=fetch){
     return reply({deleted:true},200,{'Set-Cookie':cookie('',0)});
   }
   if(route==='/api/account/demo-credit'){
-    if(env.core)return reply({error:'Demo credits are disabled.'},403);
+    if(env.core)return reply({error:'Test credits are disabled.'},403);
     await env.DB.prepare('INSERT INTO demo_ledger VALUES(?,?,?,?,?) ON CONFLICT(account_id,reference) DO NOTHING').bind(user.id,'welcome-demo',1000000,'Demo credit',now).run();
   }else if(!isRead)return reply({error:'Unknown operation.'},404);
   const {results}=await env.DB.prepare('SELECT reference,amount_micro,description,created_at FROM demo_ledger WHERE account_id=? ORDER BY created_at DESC').bind(user.id).all();

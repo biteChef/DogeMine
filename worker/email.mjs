@@ -12,7 +12,7 @@ const emailEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','
 export function emailConfig(env){
   const provider=typeof env.EMAIL_SENDER==='function'?'terminal (local development)':env.RESEND_API_KEY?'Resend':null;
   const from=env.DOGEMINE_EMAIL_FROM||(typeof env.EMAIL_SENDER==='function'?'DogeMine <notify@localhost>':null);
-  return {provider,from,site:(env.DOGEMINE_SITE_URL||'').replace(/\/+$/,''),configured:Boolean(provider&&from)};
+  return {provider,from,livePayments:Boolean(env.core),site:(env.DOGEMINE_SITE_URL||'').replace(/\/+$/,''),configured:Boolean(provider&&from)};
 }
 export async function sendEmail(env,{to,subject,text,html,key}){
   const cfg=emailConfig(env);
@@ -30,7 +30,7 @@ export async function sendEmail(env,{to,subject,text,html,key}){
 export function renderEmail(cfg,{title,body,link,footer}){
   const url=cfg.site?cfg.site+'/mining-account'+(link||''):'';
   const manage=cfg.site?cfg.site+'/mining-account#account':'';
-  const text=[title,'',body,url?'\nOpen DogeMine: '+url:'','\n—',footer||'You get these emails because email notifications are on for your DogeMine account.'+(manage?' Turn them off: '+manage:' Turn them off on the Account page.'),'DogeMine is a demo service: balances are simulated and no real funds move.'].join('\n');
+  const text=[title,'',body,url?'\nOpen DogeMine: '+url:'','\n—',footer||'You get these emails because email notifications are on for your DogeMine account.'+(manage?' Turn them off: '+manage:' Turn them off on the Account page.'),...(cfg.livePayments?[]:['This preview uses simulated balances; no real funds move.'])].join('\n');
   const html='<!doctype html><html><body style="margin:0;background:#f7f3ec;font-family:Arial,Helvetica,sans-serif;color:#30271b">'+
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">'+
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border:1px solid #eadfcd;border-radius:14px"><tr><td style="padding:28px">'+
@@ -39,7 +39,7 @@ export function renderEmail(cfg,{title,body,link,footer}){
     (url?'<a href="'+emailEsc(url)+'" style="display:inline-block;background:#ffc044;color:#30271b;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px">Open DogeMine</a>':'')+
     '</td></tr></table><p style="max-width:520px;font-size:12px;line-height:1.5;color:#766c5e;margin:16px auto 0">'+
     emailEsc(footer||'You get these emails because email notifications are on for your DogeMine account.')+(footer?'':manage?' <a href="'+emailEsc(manage)+'" style="color:#766c5e">Turn them off</a>.':' Turn them off on the Account page.')+
-    '<br>DogeMine is a demo service: balances are simulated and no real funds move.</p></td></tr></table></body></html>';
+    (cfg.livePayments?'':'<br>This preview uses simulated balances; no real funds move.')+'</p></td></tr></table></body></html>';
   return {subject:'DogeMine · '+title,text,html};
 }
 // Deliver queued notification emails (oldest first). Safe to run repeatedly or concurrently:
