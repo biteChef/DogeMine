@@ -120,7 +120,7 @@ export async function sharedMining(req,env,user,route,now){
   const unread=(await query('SELECT COUNT(*) AS n FROM notifications WHERE account=? AND read_at IS NULL',user.id).first()).n;
   const account=await accountState(env.DB,user.id);
   let depositAddress=null;
-  if(env.core && terms.deposits_open && account.status!=='Frozen'){
+  if(env.core && account.status!=='Frozen'){
     try{depositAddress=await env.core.accountAddress(user.id,decodeURIComponent(req.headers.get('X-DogeMine-Referral')||''))}
     catch{console.warn('Unable to load account deposit address')}
   }

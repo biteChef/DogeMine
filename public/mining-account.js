@@ -195,7 +195,7 @@ function wallet(){
     '<form id="deposit-form"><p class="helptext">Each '+money(t.price)+' DOGE buys 1 MH/s for '+t.days+' days. The owner confirms demo deposits before mining starts. Up to '+t.pending_deposits+' requests can await confirmation at once.</p><label for="d-amount">Amount in DOGE</label><input id="d-amount" name="amount" type="number" min=".000001" max="1000000" step=".000001" required placeholder="0.00"><output class="purchase-preview" id="purchase-preview" aria-live="polite"></output>'+
     (first?'<label for="d-sponsor">Referrer account ID <small>(optional, first deposit only)</small></label><input id="d-sponsor" name="sponsor" maxlength="150" value="'+esc(sponsor)+'">':'')+
     '<p class="error" id="error"></p><button class="gold">Create deposit request</button></form>';
-  if(!w&&!t.deposits_open)form='<p class="history-empty">Deposit requests are paused right now. Your balance and existing contracts are not affected; please check back later.</p>';
+  if(!w&&!snap.livePayments&&!t.deposits_open)form='<p class="history-empty">Deposit requests are paused right now. Your balance and existing contracts are not affected; please check back later.</p>';
   if(snap.account?.status==='Frozen')form='<p class="history-empty">Deposits and withdrawals are paused while your account is frozen.</p><a class="btn" href="#help">Contact support</a>';
   return '<div class="wallet-layout">'+balance(true)+'<div class="wallet-switch">'+tabs(['Deposit','Withdraw'],walletTab,'wallet')+'</div><section class="panel form wallet-form"><div class="head"><h2>'+walletTab+' DOGE</h2><button type="button" data-calculator>Mining calculator</button></div>'+form+'</section>'+walletActivity(w)+'</div>';
 }

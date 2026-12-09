@@ -253,3 +253,15 @@ test('the owner can pause demo deposit requests; waiting requests can still be c
   assert.equal((await json('mining',null,a)).terms.deposits_open,0,'leaving it out keeps the current setting');
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM mining_deposits').get().n,1);
 });
+
+test('Core deposit addresses remain available with demo deposits paused',async()=>{
+  const {api,json,login}=setup({core:{confirmations:6,accountAddress:async id=>'test-address-'+id}});
+  const owner=await login('owner@example.test'), user=await login('member@example.test');
+  const terms=(await json('mining',null,owner)).terms;
+  assert.equal((await api('mining/settings',{...terms,id:uuid(),deposits_open:0},owner)).status,200);
+  const wallet=await json('mining',null,user);
+  assert.equal(wallet.terms.deposits_open,0);
+  assert.equal(wallet.depositAddress,'test-address-'+wallet.user.id);
+  assert.equal((await api('mining/deposit',{id:uuid(),amount:'10'},user)).status,409);
+  assert.equal((await api('mining/review',{id:uuid(),action:'Confirm'},owner)).status,403);
+});
