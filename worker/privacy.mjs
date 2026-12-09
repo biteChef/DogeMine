@@ -32,6 +32,8 @@ export async function deleteAccount(env,user,now){
   if(role==='Owner')return {status:403,error:'The owner account can’t be deleted. Change DOGEMINE_OWNER_EMAIL first.'};
   if(role)return {status:403,error:'Ask the owner to remove you from the team before deleting your account.'};
   const db=env.DB,q=(sql,...a)=>db.prepare(sql).bind(...a),id=user.id;
+  if(env.core && await q('SELECT 1 FROM mining_deposits WHERE owner=? UNION ALL SELECT 1 FROM mining_withdrawals WHERE owner=? LIMIT 1',id,id).first())
+    return {status:409,error:'Contact support to close an account with on-chain payment records.'};
   const count=await q(`SELECT (SELECT COUNT(*) FROM demo_ledger WHERE account_id=?1)+(SELECT COUNT(*) FROM mining_deposits WHERE owner=?1)+(SELECT COUNT(*) FROM mining_withdrawals WHERE owner=?1)
     +(SELECT COUNT(*) FROM support_tickets WHERE owner=?1)+(SELECT COUNT(*) FROM notifications WHERE account=?1)+1 AS n`,id).first();
   await db.batch([

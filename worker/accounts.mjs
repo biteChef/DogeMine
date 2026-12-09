@@ -42,7 +42,7 @@ export async function accountApi(req,env,send=fetch){
     // the browser needs to simulate a wallet account locally.
     if(req.method!=='GET')return reply({error:'Method unavailable.'},405);
     const t=await ledgerTerms(env.DB);
-    return reply({walletLogin:Boolean(t.wallet_login),walletVerify:Boolean(t.wallet_login&&t.wallet_verify),turnstileSiteKey:turnstileOn(env)?env.TURNSTILE_SITE_KEY:null,
+    return reply({livePayments:Boolean(env.core),walletLogin:Boolean(t.wallet_login),walletVerify:Boolean(t.wallet_login&&(env.core||t.wallet_verify)),turnstileSiteKey:turnstileOn(env)?env.TURNSTILE_SITE_KEY:null,
       contact:env.DOGEMINE_CONTACT_EMAIL||env.DOGEMINE_OWNER_EMAIL||null,operator:env.DOGEMINE_OPERATOR_NAME||null,terms:{revision:t.revision,mode:t.mode,price:t.price,days:t.days,daily:t.daily,commission:t.commission,credit:t.credit,min_withdraw:t.min_withdraw,daily_withdraw:t.daily_withdraw,session_days:t.session_days}});
   }
   const isRead=['/api/account','/api/account/export','/api/mining','/api/admin','/api/support','/api/auth/sessions','/api/admin/backup'].includes(route);
@@ -74,7 +74,7 @@ export async function accountApi(req,env,send=fetch){
       if(recent>=limit||byIp>=limit*4)return reply({error:'Too many sign-in attempts for this address. Try again later.'},429);
       if(!await turnstilePassed(env,data.turnstile,ip))return botCheckFailed();
       await env.DB.prepare("INSERT INTO auth_requests(kind,email,ip,at) VALUES('wallet',?,?,?)").bind(address,ip,now).run();
-      if(!terms.wallet_verify)return startSession('wallet:'+address,terms,walletAccount(address));
+      if(!env.core&&!terms.wallet_verify)return startSession('wallet:'+address,terms,walletAccount(address));
       const id=crypto.randomUUID(),nonce=[...crypto.getRandomValues(new Uint8Array(8))].map(b=>b.toString(16).padStart(2,'0')).join('');
       const message='DogeMine sign-in | address '+address+' | site '+url.host+' | nonce '+nonce+' | issued '+new Date(now).toISOString().slice(0,19)+'Z';
       await env.DB.batch([
@@ -194,6 +194,7 @@ export async function accountApi(req,env,send=fetch){
     return reply({deleted:true},200,{'Set-Cookie':cookie('',0)});
   }
   if(route==='/api/account/demo-credit'){
+    if(env.core)return reply({error:'Demo credits are disabled.'},403);
     await env.DB.prepare('INSERT INTO demo_ledger VALUES(?,?,?,?,?) ON CONFLICT(account_id,reference) DO NOTHING').bind(user.id,'welcome-demo',1000000,'Demo credit',now).run();
   }else if(!isRead)return reply({error:'Unknown operation.'},404);
   const {results}=await env.DB.prepare('SELECT reference,amount_micro,description,created_at FROM demo_ledger WHERE account_id=? ORDER BY created_at DESC').bind(user.id).all();

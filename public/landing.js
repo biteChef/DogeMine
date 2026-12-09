@@ -43,7 +43,7 @@ function header(){
     '</nav><a class="btn" href="/mining-account">'+(signedIn?'Open dashboard':'Dashboard')+'</a><button class="publicmenu" data-action="menu" aria-label="Toggle navigation" aria-controls="site-links">'+icon('menu')+'</button></div></header>';
 }
 function footer(){
-  return '<footer class="foot"><div class="wrap"><b>DogeMine</b><span>Demo service · simulated DOGE, no real funds</span><nav class="foot-links" aria-label="Legal"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="/mining-account#help">Help</a></nav><doge-social></doge-social></div></footer>';
+  return '<footer class="foot"><div class="wrap"><b>DogeMine</b><span>'+(publicInfo.livePayments?'Dogecoin mainnet payments':'Demo service · simulated DOGE, no real funds')+'</span><nav class="foot-links" aria-label="Legal"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="/mining-account#help">Help</a></nav><doge-social></doge-social></div></footer>';
 }
 function signIn(){
   if(signedIn)return '<div class="panel signed-in"><p>Signed in as <b>'+esc(signedIn.email)+'</b></p><a class="btn gold" href="/mining-account">Open your dashboard →</a></div>';
@@ -72,9 +72,9 @@ const features=[
   ['referral','Referral program','Share your link and earn a commission when people you invite buy hashpower.'],
   ['help','Support & notifications','Get notified about confirmations and payouts, and reach support from your dashboard.']
 ];
-const faq=[
-  ['How does DogeMine work?','Sign in with your email to open your dashboard. Deposits buy hashpower for a fixed term, contracts earn demo DOGE while they run, and you can withdraw your balance.'],
-  ['Is this real Dogecoin?','No. DogeMine is a demo service: balances, deposits, mining and payouts are simulated, demo DOGE has no value, and no funds are transferred. Never send real coins.'],
+const faq=()=>[
+  ['How does DogeMine work?','Sign in with your email to open your dashboard. Deposits buy hashpower for a fixed term, contracts earn DOGE while they run, and you can withdraw your balance.'],
+  ['Is this real Dogecoin?',publicInfo.livePayments?'Yes. Send DOGE only to the address issued for your deposit request. Approved withdrawals are broadcast to Dogecoin mainnet.':'No. DogeMine is a demo service: balances, deposits, mining and payouts are simulated, demo DOGE has no value, and no funds are transferred. Never send real coins.'],
   ['How are mining rewards calculated?','Each contract earns its hashrate times the daily rate for the time it is active. Your balance updates live, and earnings are added to your transaction history on a regular schedule.'],
   ['How do deposits and withdrawals work?','A deposit request starts mining once it is confirmed. A withdrawal reserves the amount until it is reviewed; declined requests return the amount to your balance.'],
   ['How do referrals work?','Copy your referral link from the dashboard. When someone signs in through it, you earn a commission on their confirmed hashpower purchases.']
@@ -82,10 +82,10 @@ const faq=[
 const walletFaq=['What is wallet sign-in?','Enter a Dogecoin address instead of an email to open your account. That address becomes your permanent withdrawal address: every payout goes there and it can’t be changed. Sign in again with the same address from any device to reach the same account.'];
 function home(){
   return header()+'<main id="content" tabindex="-1"><section class="hero"><div class="wrap herogrid"><div><h1>Dogecoin<br><span>cloud mining</span></h1><p>Track your mining activity and manage your DOGE in one place.</p>'+(new URLSearchParams(location.search).has('deleted')?'<p class="notice-ok" role="status">Your account and its data have been deleted.</p>':'')+signIn()+
-    '<div class="live-preview"><i></i> Demo network · simulated DOGE</div></div><img src="/assets/hero.webp" alt="Shiba Inu with a gold Dogecoin and a graphite mining rig"></div></section>'+
+    '<div class="live-preview"><i></i> '+(publicInfo.livePayments?'Dogecoin mainnet':'Demo network · simulated DOGE')+'</div></div><img src="/assets/hero.webp" alt="Shiba Inu with a gold Dogecoin and a graphite mining rig"></div></section>'+
     '<section class="wrap section" id="how"><h2>How it works</h2><div class="steps">'+[['email',walletLogin?'Sign in with Doge wallet or email':'Sign in with email'],['deposit','Request a deposit'],['mining','Start mining'],['withdraw','Withdraw']].map(([i,x])=>'<div class="step"><span class="tile">'+icon(i)+'</span>'+x+'<span class="next">→</span></div>').join('')+'</div></section>'+
     '<section class="wrap section" id="features"><h2>Everything in one dashboard</h2><div class="feature-grid">'+features.map(([i,h,p])=>'<article class="card"><span class="tile">'+icon(i)+'</span><h3>'+h+'</h3><p>'+p+'</p></article>').join('')+'</div></section>'+
-    '<section class="wrap section panel" id="faq"><h2>Frequently asked questions</h2>'+(walletLogin?[...faq,walletFaq]:faq).map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join('')+'</section></main>'+footer();
+    '<section class="wrap section panel" id="faq"><h2>Frequently asked questions</h2>'+(walletLogin?[...faq(),walletFaq]:faq()).map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join('')+'</section></main>'+footer();
 }
 const operator=()=>esc(publicInfo.operator||'The DogeMine operator');
 const contact=()=>publicInfo.contact?'<a href="mailto:'+esc(publicInfo.contact)+'">'+esc(publicInfo.contact)+'</a>':'the support page in your dashboard';
@@ -95,22 +95,22 @@ function legal(title,updated,sections){
 }
 function privacy(){
   return legal('Privacy policy','8 December 2026',[
-    ['Who we are','<p>'+operator()+' runs DogeMine, a demonstration Dogecoin mining dashboard. Contact: '+contact()+'.</p>'],
-    ['What we collect','<ul><li><b>Your sign-in:</b> your email address, or the Dogecoin address you sign up with.</li><li><b>Your activity:</b> demo deposits, contracts, withdrawals, balance history, referrals, support messages and notifications.</li><li><b>Sign-in records:</b> the device and browser name of each signed-in session, and the network (IP) address of sign-in attempts, used only to prevent abuse.</li><li><b>Error reports:</b> technical details when a page or the server hits an error (no passwords or codes).</li></ul>'],
+    ['Who we are','<p>'+operator()+' runs DogeMine, a Dogecoin dashboard. Contact: '+contact()+'.</p>'],
+    ['What we collect','<ul><li><b>Your sign-in:</b> your email address, or the Dogecoin address you sign up with.</li><li><b>Your activity:</b> deposits, contracts, withdrawals, balance history, referrals, support messages and notifications.</li><li><b>Sign-in records:</b> the device and browser name of each signed-in session, and the network (IP) address of sign-in attempts, used only to prevent abuse.</li><li><b>Error reports:</b> technical details when a page or the server hits an error (no passwords or codes).</li></ul>'],
     ['How we use it','<p>To run your account, show your balances and history, send sign-in codes and the notifications you choose, answer support requests, and prevent abuse. We don’t sell your data or use it for advertising.</p>'],
     ['Who processes it','<ul><li><b>Supabase</b> sends and checks email sign-in codes.</li><li><b>Resend</b> delivers notification emails.</li><li><b>Cloudflare</b> protects the site and runs the bot check on sign-up.</li><li><b>Our hosting provider</b> stores the database.</li></ul>'],
     ['Cookies and storage','<p>We use one essential cookie to keep you signed in. Your browser also stores a referral link you followed, until your first deposit. There are no tracking or advertising cookies.</p>'],
     ['How long we keep it','<ul><li>Sign-in attempts: 2 days.</li><li>Expired sessions: removed automatically.</li><li>Read notifications: 90 days.</li><li>Error reports: 30 days.</li><li>Your account and its history: until you delete the account.</li></ul>'],
-    ['Your choices and rights','<p>On your Account page you can download all your data, turn off notification emails, sign out other devices and delete your account. Deleting removes your account and its history permanently. Staff notes about your account are deleted with it and can be requested through '+contact()+'. You can also contact us to correct your information or to ask a question about this policy.</p>'],
+    ['Your choices and rights','<p>On your Account page you can download all your data, turn off notification emails, sign out other devices and delete your account. '+(publicInfo.livePayments?'Contact support to close an account with payment history. Public blockchain records persist.':'Deleting removes your account and its history permanently.')+' Staff notes about your account are deleted with it and can be requested through '+contact()+'. You can also contact us to correct your information or to ask a question about this policy.</p>'],
     ['Changes','<p>We’ll update this page if this changes, and change the date at the top.</p>']
   ]);
 }
 function terms(){
   return legal('Terms of use','8 December 2026',[
-    ['A demo service','<p>DogeMine simulates Dogecoin cloud mining. Balances, deposits, mining rewards and withdrawals are demo DOGE, which has no value and can’t be exchanged for money or cryptocurrency. <b>Never send real coins to DogeMine.</b> No real funds are received, held or paid out.</p>'],
+    publicInfo.livePayments?['Dogecoin payments','<p>Deposit requests purchase a mining contract at the displayed terms. Withdrawals require owner approval. Blockchain transfers are public and irreversible.</p>'] : ['A demo service','<p>DogeMine simulates Dogecoin cloud mining. Balances, deposits, mining rewards and withdrawals are demo DOGE, which has no value and can’t be exchanged for money or cryptocurrency. <b>Never send real coins to DogeMine.</b> No real funds are received, held or paid out.</p>'],
     ['Your account','<p>Keep access to your email secure. If you sign up with a Dogecoin address, that address is your permanent withdrawal address and can’t be changed. You may use more than one account only if you don’t abuse referrals, limits or support.</p>'],
     ['Fair use','<p>Don’t automate sign-ups, attack or overload the service, try to access other accounts, or post abusive support messages. We may freeze or delete accounts that break these terms, and we may change mining terms, limits and features at any time.</p>'],
-    ['No warranty','<p>DogeMine is provided as is, for demonstration, without any warranty. Demo balances may be reset, adjusted or removed. To the extent the law allows, '+operator()+' isn’t liable for any loss arising from using the service.</p>'],
+    ...(publicInfo.livePayments?[]:[['No warranty','<p>DogeMine is provided as is, for demonstration, without any warranty. Demo balances may be reset, adjusted or removed. To the extent the law allows, '+operator()+' isn’t liable for any loss arising from using the service.</p>']]),
     ['Contact','<p>Questions about these terms: '+contact()+'.</p>']
   ]);
 }

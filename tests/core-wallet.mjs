@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openCoreWallet,coreRpc} from '../scripts/core-wallet.mjs';
+import {openDatabase} from '../scripts/node-runtime.mjs';
+
+// Opt-in. Use only a disposable regtest node. This test generates blocks.
+test('pruned Core settles an invoice and recovers a lost payout reply', {skip:!process.env.DOGE_REGTEST_URL}, async()=>{
+  const rpc=coreRpc({...process.env,DOGE_RPC_URL:process.env.DOGE_REGTEST_URL});
+  const chain=await rpc('getblockchaininfo');
+  assert.equal(chain.chain,'regtest');
+  assert.equal(chain.pruned,true);
+  await rpc('generate',[125]);
+  const {sql}=await openDatabase(':memory:',{log:()=>{}});
+  try {
+    const core=await openCoreWallet(sql,rpc,2,'regtest');
+    sql.exec("INSERT INTO accounts(id,email,created_at) VALUES('a','a@example.invalid',0)");
+    sql.exec("INSERT INTO mining_deposits VALUES('d','a',1000000,0,NULL,NULL,NULL,1000000,365,100,0)");
+    await core.invoice('d');
+    const address=sql.prepare('SELECT address FROM core_invoices').get().address;
+    await rpc('sendtoaddress',[address,1]);
+    await rpc('generate',[1]);
+    await core.poll();
+    assert.equal(sql.prepare('SELECT confirmed FROM mining_deposits').get().confirmed,null);
+    await rpc('generate',[1]);
+    await core.poll();
+    await core.poll();
+    assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM mining_contracts').get().n,1);
+    const destination=await rpc('getnewaddress');
+    sql.prepare("INSERT INTO mining_withdrawals(id,owner,address,amount,created) VALUES('w','a',?,500000,0)").run(destination);
+    assert.ok(await core.approve('w','owner',Date.now()));
+    const lost=async(method,params)=>{
+      if(method==='gettransaction')throw Error('disconnected');
+      const result=await rpc(method,params);
+      if(method==='sendrawtransaction')throw Error('lost reply');
+      return result;
+    };
+    await assert.rejects((await openCoreWallet(sql,lost,2,'regtest')).poll());
+    const signed=sql.prepare('SELECT txid FROM core_payouts').get().txid;
+    await rpc('generate',[1]);
+    await (await openCoreWallet(sql,rpc,2,'regtest')).poll();
+    assert.deepEqual({...sql.prepare('SELECT status,receipt FROM mining_withdrawals').get()},{status:'Paid',receipt:signed});
+    assert.equal(await rpc('getreceivedbyaddress',[destination,1]),0.5);
+  } finally {sql.close()}
+});

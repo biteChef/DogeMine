@@ -44,6 +44,7 @@ try{
     }
   }
   for(const t of triggers)db.exec(t.sql);
+  if(backup.tables.core_wallet?.length)db.exec('CREATE TABLE core_restore_hold (reason TEXT)');
   db.exec('COMMIT');
 }catch(e){db.exec('ROLLBACK');fail('Restore failed: '+e.message)}
 

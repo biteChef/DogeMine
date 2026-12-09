@@ -7,6 +7,7 @@
 //   • GET /healthz for Docker and uptime monitors
 // It expects to sit behind Cloudflare (a Cloudflare Tunnel, or a proxy that only Cloudflare can reach).
 // Settings are environment variables; see .env.example and docs/deploy-digitalocean.md.
+import {coreRpc,openCoreWallet} from './core-wallet.mjs';
 import path from 'node:path';
 import {existsSync} from 'node:fs';
 import {runJobs} from '../worker/jobs.mjs';
@@ -52,6 +53,11 @@ const pass=['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY','DOGEMINE_OWNER_EMAIL','DO
 const env={DB,BACKUPS:offsite?mirroredStore(local,offsite):local,DOGEMINE_SITE_URL:siteUrl};
 for(const k of pass)if(e[k])env[k]=e[k];
 
+const mode=e.DOGE_PAYMENT_MODE||'demo';
+if(!['demo','core'].includes(mode))throw Error('Unknown DOGE_PAYMENT_MODE');
+if(mode==='core')env.core=await openCoreWallet(sql,coreRpc(e),Number(e.DOGE_CONFIRMATIONS||6));
+else if(sql.prepare('SELECT 1 FROM core_wallet').get())throw Error('Live database requires DOGE_PAYMENT_MODE=core');
+
 // ── HTTP ───────────────────────────────────────────────────────────────────
 // Same caching as the Worker build: pages are revalidated, other files cached for 5 minutes.
 const asset=diskAssets({cache:p=>p.endsWith('.html')||p==='/'?'no-cache':'public, max-age=300'});
@@ -87,7 +93,7 @@ say(`DogeMine is running${fresh?' (new database)':''}
 let running=null;
 async function jobTick(){
   if(running||stopping)return;
-  running=runJobs(env,'schedule').then(r=>{if(!r.ok)warn('background jobs failed:',r.error)}).catch(err=>warn('background jobs crashed:',err))
+  running=Promise.all([env.core?.poll().catch(err=>warn('Dogecoin payment processing:',err.message)),runJobs(env,'schedule')]).then(([,jobs])=>jobs).then(r=>{if(!r.ok)warn('background jobs failed:',r.error)}).catch(err=>warn('background jobs crashed:',err))
     .finally(()=>{running=null});
   await running;
 }

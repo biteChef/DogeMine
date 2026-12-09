@@ -113,3 +113,5 @@ The archive uses staging commit 42363ae0bac9f0c70ca43c13fdac3663ebd032e4. Compar
 2. Configure a suitable transactional sender before inviting a group. Confirm production gets its own environment values and the tested staging auth changes.
 3. Exercise the full shared flow with two real staging sessions: deposit, owner confirmation, referral credit, offline earnings, pending withdrawal, approval or decline. Reconcile the ledger and rehearse a hosted database restore.
 4. Run fixed-rate invite-only testing first. Add the unattended scheduler and verify a 24-hour closed-browser run, stale-feed behavior and recovery before enabling network mode for testers.
+
+For real deposits and withdrawals on the self-hosted server, see [Dogecoin Core payments](docs/dogecoin-core.md).
