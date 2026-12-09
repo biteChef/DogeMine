@@ -165,7 +165,7 @@ function ownerDeposits(){
     list(['Requested','Account','DOGE','Buys','Referrer','Status',''],owner.rows.map(d=>[
       time(d.created)+'<small class="admin-id">'+short(d.id)+'</small>',accountLink(d.owner,d.email||d.wallet),money(d.amount),formatHash(d.amount/d.price)+'<small class="admin-id">'+d.days+' days</small>',esc(d.sponsor_email||'—'),
       d.confirmed?statusTag('Confirmed')+'<small class="admin-id">'+time(d.confirmed)+' · '+esc(d.reviewer_email||'')+'</small>':statusTag('Pending')+(Date.now()-d.created>day?'<span class="flag">Waiting over 24 h</span>':''),
-      d.confirmed||!can('money')?'':'<form class="row owner-review" data-id="'+esc(d.id)+'"><button class="gold" value="Confirm" aria-label="Confirm deposit '+short(d.id)+'">Confirm</button></form>'
+      snap.livePayments||d.confirmed||!can('money')?'':'<form class="row owner-review" data-id="'+esc(d.id)+'"><button class="gold" value="Confirm" aria-label="Confirm deposit '+short(d.id)+'">Confirm</button></form>'
     ]),f==='Pending'?'No deposits waiting for confirmation.':'No deposits match.')+pager(owner,'deposits')+'</section>';
 }
 function withdrawalFlags(w){
@@ -183,7 +183,7 @@ function ownerWithdrawals(){
     list(['Requested','Account','DOGE','Recipient','Status',''],owner.rows.map(w=>[
       time(w.created)+'<small class="admin-id">'+short(w.id)+'</small>',accountLink(w.owner,w.email||w.wallet)+(w.status==='Pending'?'<span class="flags">'+withdrawalFlags(w)+'</span>':''),money(w.amount),'<span class="admin-id wrapcell">'+esc(w.address)+'</span>',
       statusTag(w.status)+(w.reviewed?'<small class="admin-id">'+time(w.reviewed)+' · '+esc(w.reviewer_email||'')+(w.receipt?' · '+esc(w.receipt):'')+'</small>':''),
-      w.status==='Pending'&&can('money')?'<form class="row owner-review" data-id="'+esc(w.id)+'"><input name="receipt" maxlength="150" placeholder="Payment reference" aria-label="Payment reference for '+short(w.id)+'" style="width:170px"><button class="gold" value="Paid">Mark paid</button><button value="Declined">Decline</button></form>':''
+      w.status==='Pending'&&can('money')?'<form class="row owner-review" data-id="'+esc(w.id)+'">'+(snap.livePayments?'':'<input name="receipt" maxlength="150" placeholder="Payment reference" aria-label="Payment reference for '+short(w.id)+'" style="width:170px">')+'<button class="gold" value="Paid">'+(snap.livePayments?'Approve payout':'Mark paid')+'</button><button value="Declined">Decline</button></form>':''
     ]),f==='Pending'?'No withdrawals waiting for review.':'No withdrawals match.')+pager(owner,'withdrawals')+'</section>';
 }
 function contractForms(contracts,empty){
@@ -359,8 +359,8 @@ app.addEventListener('submit',async e=>{
   const lock=()=>f.querySelectorAll('button').forEach(b=>b.disabled=true),unlock=()=>f.querySelectorAll('button').forEach(b=>b.disabled=false);
   if(f.classList.contains('owner-review')){
     const action=button.value,receipt=el.receipt?.value.trim()||'';
-    if(action==='Paid'&&!receipt)return note('Enter the payment reference first.');
-    lock();if(!await ownerSend('/api/mining/review',{id:f.dataset.id,action,receipt},action==='Confirm'?'Deposit confirmed · contract started':'Withdrawal '+(action==='Paid'?'marked paid':'declined')))unlock();
+    if(action==='Paid'&&!snap.livePayments&&!receipt)return note('Enter the payment reference first.');
+    lock();if(!await ownerSend('/api/mining/review',{id:f.dataset.id,action,receipt},action==='Confirm'?'Deposit confirmed · contract started':'Withdrawal '+(action==='Paid'?(snap.livePayments?'approved':'marked paid'):'declined')))unlock();
   }else if(f.classList.contains('owner-contract')){
     const action=el.action.value,reason=el.reason.value.trim(),days=action==='Lock'?Number(el.days.value):null;
     if(action==='Delete'&&!confirm('Retire this contract permanently? Its ledger history is kept.'))return;

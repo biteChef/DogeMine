@@ -1,6 +1,5 @@
 name: Tests
 # Runs the test suite and a production build on every push and pull request.
-# No packages to install: the project uses only Node and Python built-ins.
 on:
   push:
   pull_request:
@@ -16,7 +15,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Start disposable pruned Dogecoin Core
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --output core.tar.gz https://github.com/dogecoin/dogecoin/releases/download/v1.14.9/dogecoin-1.14.9-x86_64-linux-gnu.tar.gz
+          echo "4f227117b411a7c98622c970986e27bcfc3f547a72bef65e7d9e82989175d4f8  core.tar.gz" | sha256sum --check
+          tar -xzf core.tar.gz
+          mkdir regtest
+          ./dogecoin-1.14.9/bin/dogecoind -regtest -prune=2200 -listen=0 -daemon -datadir="$RUNNER_TEMP/regtest" -rpcport=28443 -rpcuser=ci -rpcpassword=regtest-only
+          ./dogecoin-1.14.9/bin/dogecoin-cli -regtest -rpcport=28443 -rpcuser=ci -rpcpassword=regtest-only -rpcwait getblockchaininfo
       - name: Run tests
+        env:
+          DOGE_REGTEST_URL: http://127.0.0.1:28443
+          DOGE_RPC_USER: ci
+          DOGE_RPC_PASSWORD: regtest-only
         run: npm test
       - name: Build
         run: npm run build

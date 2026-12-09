@@ -64,7 +64,8 @@ export async function sharedMining(req,env,user,route,now){
     if(!await query('SELECT revision FROM mining_settings WHERE request_id=?',id).first())return result({error:'Settings changed. Refresh and retry.'},409);
     terms=await ledgerTerms(env.DB);
   }else if(route==='/api/mining/deposit'){
-    if(!terms.deposits_open&&!await query('SELECT id FROM mining_deposits WHERE id=?',id).first())return result({error:'Demo deposit requests are paused right now. Please check back later.'},403);
+    if(env.core)return result({error:'Send DOGE to your account deposit address.'},409);
+    if(!terms.deposits_open&&!await query('SELECT id FROM mining_deposits WHERE id=?',id).first())return result({error:'Deposit requests are paused right now. Please check back later.'},403);
     const amount=microAmount(data.amount);
     if(!amount)return result({error:'Enter a positive amount up to 1,000,000 DOGE with at most six decimals.'},400);
     const state=await accountState(env.DB,user.id);
@@ -96,7 +97,10 @@ export async function sharedMining(req,env,user,route,now){
     if(!await query('SELECT id FROM mining_withdrawals WHERE id=? AND owner=? AND amount=? AND address=?',id,user.id,amount,address).first())return result({error:'Insufficient available balance or conflicting request.'},409);
   }else if(route==='/api/mining/review'){
     if(!admin)return ownerOnly();
-    if(data.action==='Confirm'){
+    if(env.core && data.action==='Paid'){
+      if(!await env.core.approve(id,user.id,now))return result({error:'Another payout is processing or this request is closed.'},409);
+    }else if(data.action==='Confirm'){
+      if(env.core)return result({error:'Deposits are verified by Dogecoin Core.'},403);
       await query('UPDATE mining_deposits SET confirmed=?,reviewer=? WHERE id=? AND confirmed IS NULL',now,user.id,id).run();
       if(!await query('SELECT id FROM mining_deposits WHERE id=? AND confirmed IS NOT NULL',id).first())return result({error:'Unknown deposit.'},404);
     }else{
@@ -114,10 +118,16 @@ export async function sharedMining(req,env,user,route,now){
   const support=await query("SELECT COUNT(*) AS answered FROM support_tickets WHERE owner=? AND status='Answered'",user.id).first();
   const notifications=await list('SELECT id,kind,title,body,link,created,read_at FROM notifications WHERE account=? ORDER BY created DESC LIMIT 50',user.id);
   const unread=(await query('SELECT COUNT(*) AS n FROM notifications WHERE account=? AND read_at IS NULL',user.id).first()).n;
-  return result({user,admin:staff,role,account:await accountState(env.DB,user.id),notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
+  const account=await accountState(env.DB,user.id);
+  let depositAddress=null;
+  if(env.core && terms.deposits_open && account.status!=='Frozen'){
+    try{depositAddress=await env.core.accountAddress(user.id,decodeURIComponent(req.headers.get('X-DogeMine-Referral')||''))}
+    catch{console.warn('Unable to load account deposit address')}
+  }
+  return result({depositAddress,livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account,notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
     contracts:await list(contractView+' WHERE c.owner=?',user.id),
     managed:staff?await list('SELECT m.*,(SELECT email FROM accounts WHERE id=m.owner) AS email FROM ('+contractView+') m ORDER BY m.start DESC'):[],
-    deposits:await list('SELECT * FROM mining_deposits WHERE owner=? ORDER BY created DESC',user.id),
+    deposits:await list(env.core?'SELECT d.*,i.address FROM mining_deposits d LEFT JOIN core_invoices i ON i.deposit=d.id WHERE d.owner=? ORDER BY created DESC':'SELECT * FROM mining_deposits WHERE owner=? ORDER BY created DESC',user.id),
     withdrawals:await list('SELECT * FROM mining_withdrawals WHERE owner=? ORDER BY created DESC',user.id),
     queue:staff?[...await list("SELECT d.id,d.amount,d.owner,a.email,'Deposit' AS kind FROM mining_deposits d JOIN accounts a ON a.id=d.owner WHERE d.confirmed IS NULL"),...await list("SELECT w.id,w.amount,w.owner,a.email,w.address,'Withdrawal' AS kind FROM mining_withdrawals w JOIN accounts a ON a.id=w.owner WHERE w.status='Pending'")]:[]});
 }
