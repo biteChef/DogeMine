@@ -76,7 +76,7 @@ test('production server: HTTPS-only session, security headers, health check, job
   t.after(()=>server.child.kill('SIGKILL'));
   const base='http://127.0.0.1:'+port;
   const health=await waitFor(async()=>{const r=await fetch(base+'/healthz');return r.ok&&r.json()});
-  assert.deepEqual(health,{ok:true,schema:'0014_payment_controls'});
+  assert.deepEqual(health,{ok:true,schema:'0015_batch_payouts'});
 
   // Pages: same caching as the Worker build, security headers including HSTS (the public site is https)
   const page=await fetch(base+'/');

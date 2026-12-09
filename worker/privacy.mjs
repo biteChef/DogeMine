@@ -15,7 +15,7 @@ export async function exportAccount(env,user,now){
     deposits:await all('SELECT id,amount,created,confirmed,price,days,daily FROM mining_deposits WHERE owner=? ORDER BY created',id),
     contracts:await all('SELECT deposit,mh,daily,start,end,credited FROM mining_contracts WHERE owner=? ORDER BY start',id),
     contractChanges:await all('SELECT a.contract,a.action,a.at,a.until_at,a.reason FROM contract_actions a JOIN mining_contracts c ON c.deposit=a.contract WHERE c.owner=? ORDER BY a.seq',id),
-    withdrawals:await all('SELECT id,amount,address,created,status,reviewed,receipt FROM mining_withdrawals WHERE owner=? ORDER BY created',id),
+    withdrawals:await all('SELECT id,amount,address,created,status,reviewed,receipt,chain_txid FROM mining_withdrawals WHERE owner=? ORDER BY created',id),
     accountStatus:await all('SELECT status,reason,at FROM account_status WHERE account=? ORDER BY seq',id),
     supportTickets:tickets.map(t=>({...t,messages:messages.filter(m=>m.ticket===t.id).map(({ticket,...m})=>m)})),
     notifications:await all('SELECT kind,title,body,created,read_at,email_status FROM notifications WHERE account=? ORDER BY created',id),

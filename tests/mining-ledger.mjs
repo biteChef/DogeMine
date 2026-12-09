@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {sharedMining} from '../worker/mining.mjs';
 test('shared deposits, referrals, offline accrual and payout reviews are scoped and idempotent',async()=>{
  const sql=new DatabaseSync(':memory:');
- for(const name of ['0000_shared_accounts','0001_shared_mining','0002_mining_rates','0003_contract_actions','0004_admin_support','0005_reward_credit_period','0006_operations','0007_wallet_login','0008_wallet_accounts','0009_email_notifications','0010_hardening','0011_deposit_switch','0012_core_wallet','0013_account_addresses','0014_payment_controls'])sql.exec(readFileSync('drizzle/'+name+'.sql','utf8'));
+ for(const name of ['0000_shared_accounts','0001_shared_mining','0002_mining_rates','0003_contract_actions','0004_admin_support','0005_reward_credit_period','0006_operations','0007_wallet_login','0008_wallet_accounts','0009_email_notifications','0010_hardening','0011_deposit_switch','0012_core_wallet','0013_account_addresses','0014_payment_controls','0015_batch_payouts'])sql.exec(readFileSync('drizzle/'+name+'.sql','utf8'));
  const DB={prepare(q){return {bind(...args){const s=sql.prepare(q);return {first:()=>s.get(...args),all:()=>({results:s.all(...args)}),run:()=>s.run(...args)}}}},batch(ops){sql.exec('BEGIN');try{for(const op of ops)op.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
  for(const id of ['a','b','owner'])sql.prepare('INSERT INTO accounts(id,email,created_at) VALUES(?,?,0)').run(id,id+'@example.test');
  const env={DB,DOGEMINE_OWNER_EMAIL:'owner@example.test'},start=Math.floor(Date.now()/3600000)*3600000;let now=start;// on the hour: rewards credit hourly

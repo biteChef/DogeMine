@@ -37,8 +37,8 @@ export async function notificationsRead(req,env,user,now){
 }
 // Tables included in an owner backup (sessions and sign-in attempts are deliberately excluded).
 export const adminBackupTables=['accounts','demo_ledger','mining_settings','mining_referrals','mining_deposits','mining_contracts','contract_actions','mining_withdrawals','mining_rates','mining_poll',
-  'support_tickets','support_messages','ledger_adjustments','staff_events','account_status','account_notes','notifications','job_runs','backup_log','email_log','error_log','account_deletions','backup_runs','core_wallet','core_invoices','core_payouts','core_addresses','core_receipts','core_scan','preview_addresses'];
-export const adminSchemaVersion='0014_payment_controls';
+  'support_tickets','support_messages','ledger_adjustments','staff_events','account_status','account_notes','notifications','job_runs','backup_log','email_log','error_log','account_deletions','backup_runs','core_wallet','core_invoices','core_payouts','core_addresses','core_receipts','core_scan','core_batches','preview_addresses'];
+export const adminSchemaVersion='0015_batch_payouts';
 function adminMicro(value,signed){
   const text=String(value??'').trim();
   if(!(signed?/^-?\d{1,7}(\.\d{1,6})?$/:/^\d{1,7}(\.\d{1,6})?$/).test(text))return 0;
@@ -165,9 +165,10 @@ async function adminRead(req,env,user,role,may,now){
   const view=p('view')||'overview',page=Math.max(0,parseInt(p('page'))||0),like=p('q').trim().toLowerCase(); // plain text search (no wildcards)
   // Paged list helper: wraps a base query, filters, orders and counts it.
   const paged=async(base,where,order,params)=>{
-    const rows=await all('SELECT * FROM ('+base+') x WHERE '+where+' ORDER BY '+order+' LIMIT '+adminPageSize+' OFFSET '+page*adminPageSize,...params);
+    const size=view==='withdrawals'&&env.core?Math.max(30,adminPageSize):adminPageSize;
+    const rows=await all('SELECT * FROM ('+base+') x WHERE '+where+' ORDER BY '+order+' LIMIT '+size+' OFFSET '+page*size,...params);
     const total=(await one('SELECT COUNT(*) AS n FROM ('+base+') x WHERE '+where,...params)).n;
-    return {rows,total,page,pageSize:adminPageSize};
+    return {rows,total,page,pageSize:size};
   };
   const terms=await ledgerTerms(db);
   const base={asOf:now,view,terms,owner:user,role,permissions:Object.keys(adminPermissions).filter(may),
@@ -195,7 +196,7 @@ async function adminRead(req,env,user,role,may,now){
       totals:await all('SELECT description,COUNT(*) AS count,SUM(amount_micro) AS amount FROM demo_ledger GROUP BY description'),
       pending:await one(`SELECT (SELECT COUNT(*) FROM mining_deposits WHERE confirmed IS NULL) AS deposits,(SELECT COALESCE(SUM(amount),0) FROM mining_deposits WHERE confirmed IS NULL) AS depositAmount,
         (SELECT MIN(created) FROM mining_deposits WHERE confirmed IS NULL) AS oldestDeposit,(SELECT COUNT(*) FROM mining_withdrawals WHERE status='Pending') AS withdrawals,
-        (SELECT COALESCE(SUM(amount),0) FROM mining_withdrawals WHERE status='Pending') AS withdrawalAmount,(SELECT MIN(created) FROM mining_withdrawals WHERE status='Pending') AS oldestWithdrawal,
+        (SELECT COALESCE(SUM(amount),0) FROM mining_withdrawals WHERE status IN ('Pending','Approved','Sending')) AS withdrawalAmount,(SELECT MIN(created) FROM mining_withdrawals WHERE status='Pending') AS oldestWithdrawal,
         (SELECT COUNT(*) FROM mining_withdrawals WHERE status='Paid') AS paid,(SELECT COALESCE(SUM(amount),0) FROM mining_withdrawals WHERE status='Paid') AS paidAmount,
         (SELECT COUNT(*) FROM support_tickets WHERE status='Open') AS tickets,(SELECT MIN(updated) FROM support_tickets WHERE status='Open') AS oldestTicket`),
       flows:{

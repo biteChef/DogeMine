@@ -206,7 +206,7 @@ test('daily backups are stored once a day, old copies are pruned, and owners can
   const run=sql.prepare('SELECT * FROM backup_runs').all();
   assert.equal(run.length,1);assert.equal(run[0].ok,1);assert.ok(run[0].rows>0);
   const copy=JSON.parse(store.get('dogemine-backup-'+today+'.json').body);
-  assert.equal(copy.schema,'0014_payment_controls');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
+  assert.equal(copy.schema,'0015_batch_payouts');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
   const sys=await json('admin?view=system',null,owner);
   assert.equal(sys.autoBackups.configured,true);assert.equal(sys.autoBackups.keepDays,7);assert.equal(sys.autoBackups.stored.length,1);
   const dl=await api('admin/backup?key=dogemine-backup-'+today+'.json',null,owner);
@@ -279,4 +279,33 @@ test('owner can pause new withdrawals while pending requests can be retried and 
   assert.equal((await api('mining/withdraw',{...withdrawal,id:uuid()},user)).status,403);
   assert.equal((await api('mining/withdraw',withdrawal,user)).status,200);
   assert.equal((await api('mining/review',{id:withdrawal.id,action:'Declined'},owner)).status,200);
+});
+
+test('only the owner can configure automatic payouts or approve a selection',async()=>{
+  let selected;
+  const {api,json,login,sql}=setup({core:{accountAddress:async()=>null,approve:async ids=>{selected=ids;return true}}});
+  const owner=await login('owner@example.test'),member=await login('member@example.test');
+  const wallet=await json('mining',null,member);
+  const settings={...wallet.terms,id:uuid(),auto_withdraw_limit:500000,payout_batch_size:20};
+  assert.equal(wallet.terms.auto_withdraw_limit,0);
+  assert.equal((await api('mining/settings',settings,member)).status,403);
+  assert.equal((await api('mining/settings',{...settings,payout_batch_size:101},owner)).status,400);
+  assert.equal((await api('mining/settings',settings,owner)).status,200);
+  sql.exec("INSERT INTO core_wallet VALUES(1,'test')");
+  sql.prepare("INSERT INTO demo_ledger VALUES(?,'seed',2000000,'Test credit',0)").run(wallet.user.id);
+  const w={id:uuid(),amount:'0.5',address:'DDogepartyxxxxxxxxxxxxxxxxxxw1dfzr'};
+  assert.equal((await api('mining/withdraw',w,member)).status,200);
+  assert.equal((await api('mining/withdraw',w,member)).status,200);
+  let state=await json('mining',null,member);
+  assert.equal(state.withdrawals[0].status,'Approved');
+  assert.equal(state.balance,1500000);
+  const large={...w,id:uuid(),amount:'0.500001'};
+  assert.equal((await api('mining/withdraw',large,member)).status,200);
+  state=await json('mining',null,member);
+  assert.equal(state.withdrawals.find(row=>row.id===large.id).status,'Pending');
+  const review={id:uuid(),action:'Approve selected',withdrawals:[large.id]};
+  assert.equal((await api('mining/review',review,member)).status,403);
+  assert.equal((await api('mining/review',{...review,withdrawals:[]},owner)).status,400);
+  assert.equal((await api('mining/review',review,owner)).status,200);
+  assert.deepEqual(selected,[large.id]);
 });
