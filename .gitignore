@@ -1,0 +1,6 @@
+/dist/
+__pycache__/
+/.dev-data/
+node_modules/
+/data/
+.env
