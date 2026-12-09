@@ -13,6 +13,10 @@ test('pruned Core settles an invoice and recovers a lost payout reply', {skip:!p
   const {sql}=await openDatabase(':memory:',{log:()=>{}});
   try {
     const core=await openCoreWallet(sql,rpc,2,'regtest');
+    const health=await core.status();
+    assert.equal(health.network,'regtest');
+    assert.equal(health.state,'Synchronized');
+    assert.equal(health.wallet,'Signing available');
     sql.exec("INSERT INTO accounts(id,email,created_at) VALUES('a','a@example.invalid',0)");
     sql.exec("INSERT INTO mining_deposits VALUES('d','a',1000000,0,NULL,NULL,NULL,1000000,365,100,0)");
     await core.invoice('d');
@@ -117,5 +121,31 @@ test('Core batches 30 approvals, retains overflow, and resumes the same transact
     assert.equal(sql.prepare('SELECT count(*) n FROM core_batches WHERE finished=1').get().n,2);
     assert.equal(await rpc('getreceivedbyaddress',[recipients[0],1]),9.000001);
     assert.equal(await rpc('getreceivedbyaddress',[recipients[1],1]),7.5);
+  } finally {sql.close()}
+});
+
+test('node status separates connectivity, synchronization and wallet readiness',async()=>{
+  const {sql}=await openDatabase(':memory:',{log:()=>{}});
+  let failed='',mine=true,unlocked_until=0;
+  const info={chain:'main',pruned:true,blocks:10,headers:10,mediantime:Date.now()/1000};
+  const rpc=async method=>{
+    if(method===failed)throw Error('private upstream failure');
+    return {getblockchaininfo:info,getnewaddress:'anchor',getwalletinfo:{unlocked_until},validateaddress:{ismine:mine}}[method];
+  };
+  try {
+    const wallet=await openCoreWallet(sql,rpc);
+    assert.equal((await wallet.status()).wallet,'Locked');
+    unlocked_until=Date.now()/1000+100;
+    assert.equal((await wallet.status()).wallet,'Signing available');
+    info.headers++;
+    assert.equal((await wallet.status()).state,'Synchronizing');
+    mine=false;
+    assert.equal((await wallet.status()).wallet,'Wallet mismatch');
+    failed='getwalletinfo';
+    assert.equal((await wallet.status()).wallet,'Unavailable');
+    failed='getblockchaininfo';
+    const offline=await wallet.status();
+    assert.equal(offline.reachable,false);
+    assert.deepEqual(Object.keys(offline).sort(),['checked','reachable']);
   } finally {sql.close()}
 });

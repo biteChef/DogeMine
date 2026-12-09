@@ -268,7 +268,7 @@ async function adminRead(req,env,user,role,may,now){
   }else if(view==='settings'){
     data={settings:await all('SELECT s.*,a.email FROM mining_settings s LEFT JOIN accounts a ON a.id=s.actor ORDER BY s.revision DESC LIMIT 200')};
   }else if(view==='system'){
-    data={
+    data={node:env.core?await env.core.status():null,
       email:{...(({provider,from,site,configured})=>({provider,from,site,configured}))(emailConfig(env)),
         pending:(await one('SELECT COUNT(*) AS n FROM notifications WHERE email_status IS NULL')).n,
         sent24:(await one('SELECT COUNT(*) AS n FROM email_log WHERE ok=1 AND at>?',now-86400000)).n,

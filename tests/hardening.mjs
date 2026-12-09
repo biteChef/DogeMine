@@ -309,3 +309,14 @@ test('only the owner can configure automatic payouts or approve a selection',asy
   assert.equal((await api('mining/review',review,owner)).status,200);
   assert.deepEqual(selected,[large.id]);
 });
+
+test('the staff system page reports the latest node probe without exposing it to ordinary users',async()=>{
+  let probes=0;
+  const {api,json,login,env}=setup();
+  const owner=await login('owner@example.test'),user=await login('user@example.test');
+  assert.equal((await json('admin?view=system',null,owner)).node,null);
+  env.core={status:async()=>({checked:++probes,reachable:false})};
+  assert.equal((await api('admin?view=system',null,user)).status,403);
+  assert.equal(probes,0);
+  assert.deepEqual((await json('admin?view=system',null,owner)).node,{checked:1,reachable:false});
+});

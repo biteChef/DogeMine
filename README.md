@@ -49,6 +49,7 @@ Sign-in: the landing page (`public/landing.js`) offers **email** and, when the o
 | scripts/node-runtime.mjs | Shared by the dev and production servers: SQLite + migrations, backup storage (folder, S3/Spaces), static files |
 | scripts/backup.mjs, scripts/restore.mjs | Command-line backup and restore |
 | Dockerfile, docker-compose.yml, .env.example | Docker image, the app + Cloudflare Tunnel services, and every setting |
+| [Live DOGE installation guide](docs/droplet-node-cloudflare.md) | Install the pruned node, connect Cloudflare, verify node health in Admin, and test deposits and payouts |
 | docs/deploy-digitalocean.md | Step-by-step: droplet, Docker, Cloudflare Tunnel and protection, backups, updates, restore |
 | server/faucetpay.py | Separate operator payout utility capable of real transfers with funded credentials. The hosted demo does not invoke it. |
 | tests/ | Ledger, permission, offline accrual, network verification, OTP, wallet, email, bot check, headers, privacy, paging, backup, production-server and payout-timeout tests |
