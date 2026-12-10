@@ -237,10 +237,19 @@ function ownerAudit(){
 function paymentSwitch(label,name,value,hint){
   return '<label>'+label+'<select name="'+name+'"><option value="1" '+(value?'selected':'')+'>On</option><option value="0" '+(value?'':'selected')+'>Off</option></select><small>'+hint+'</small></label>';
 }
+function ownerSocialSettings(){
+  const social=owner.social;
+  const fields=socialPlatforms.map(({name})=>{
+    const key=name.toLowerCase();
+    return '<label>'+name+' URL<input type="url" name="'+key+'" maxlength="2048" value="'+esc(social[key])+'"'+(can('settings')?'':' readonly')+'></label>';
+  }).join('');
+  return '<section class="panel"><h2>Social media</h2><form class="form owner-social" data-revision="'+social.revision+'"><p>Enter your official links. Leave a field blank to hide it from the footer.</p>'+fields+
+    (can('settings')?'<button class="gold">Save social links</button>':'')+'</form></section>';
+}
 function ownerSettings(){
   const t=owner.terms,field=(label,name,value,attrs,help)=>'<label>'+label+'<input name="'+name+'" type="number" required value="'+value+'" '+attrs+'>'+(help?'<small>'+help+'</small>':'')+'</label>';
   const r=owner.rate,p=owner.poll;
-  return (can('settings')?'':readOnly('settings'))+'<div class="split"><section class="panel"><h2>Mining terms &amp; limits</h2><form class="form owner-settings"'+(can('settings')?'':' inert')+'>'+
+  return (can('settings')?'':readOnly('settings'))+ownerSocialSettings()+'<div class="split"><section class="panel"><h2>Mining terms &amp; limits</h2><form class="form owner-settings"'+(can('settings')?'':' inert')+'>'+
     '<label>Reward mode<select name="mode"><option value="fixed" '+(t.mode==='fixed'?'selected':'')+'>A · Fixed contract rate</option><option value="network" '+(t.mode==='network'?'selected':'')+'>B · Verified network estimate</option></select></label>'+
     field('DOGE per MH/s','price',t.price/1e6,'min=".000001" step=".000001"')+field('Contract days','days',t.days,'min="1" max="36500"')+
     field('Fixed DOGE per MH/s per day','daily',t.daily/1e6,'min="0" step=".000001"','Used in fixed mode')+field('Referral commission (%)','commission',t.commission/100,'min="0" max="100" step=".01"')+
@@ -416,6 +425,9 @@ app.addEventListener('submit',async e=>{
     const email=f.dataset.email||el.email.value.trim(),role=button.value==='Removed'?'Removed':el.role.value;
     if(role==='Removed'&&!confirm('Remove '+email+' from the team?'))return;
     lock();if(!await ownerSend('/api/admin/staff',{id:crypto.randomUUID(),email,role},role==='Removed'?'Removed from team':email+' is now '+role))unlock();
+  }else if(f.classList.contains('owner-social')){
+    const body={...Object.fromEntries(new FormData(f)),revision:Number(f.dataset.revision),id:crypto.randomUUID()};
+    lock();if(!await ownerSend('/api/admin/social',body,'Social links saved'))unlock();
   }else if(f.classList.contains('owner-settings')){
     const body={id:crypto.randomUUID(),revision:owner.terms.revision,mode:el.mode.value};
     body.credit=Number(el.credit.value);body.wallet_login=Number(el.wallet_login.value);body.wallet_verify=Number(el.wallet_verify.value);if(el.deposits_open)body.deposits_open=Number(el.deposits_open.value);

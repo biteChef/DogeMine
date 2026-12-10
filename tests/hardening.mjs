@@ -206,7 +206,7 @@ test('daily backups are stored once a day, old copies are pruned, and owners can
   const run=sql.prepare('SELECT * FROM backup_runs').all();
   assert.equal(run.length,1);assert.equal(run[0].ok,1);assert.ok(run[0].rows>0);
   const copy=JSON.parse(store.get('dogemine-backup-'+today+'.json').body);
-  assert.equal(copy.schema,'0015_batch_payouts');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
+  assert.equal(copy.schema,'0016_social_links');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
   const sys=await json('admin?view=system',null,owner);
   assert.equal(sys.autoBackups.configured,true);assert.equal(sys.autoBackups.keepDays,7);assert.equal(sys.autoBackups.stored.length,1);
   const dl=await api('admin/backup?key=dogemine-backup-'+today+'.json',null,owner);
@@ -319,4 +319,28 @@ test('the staff system page reports the latest node probe without exposing it to
   assert.equal((await api('admin?view=system',null,user)).status,403);
   assert.equal(probes,0);
   assert.deepEqual((await json('admin?view=system',null,owner)).node,{checked:1,reachable:false});
+});
+
+test('only owners can publish footer links and stale edits preserve the current links',async()=>{
+  const {api,json,login,sql}=setup();
+  const owner=await login('owner@example.test'),viewer=await login('staff@example.test');
+  const body={id:uuid(),revision:0,discord:'https://discord.gg/test',telegram:'https://t.me/testchannel',x:'https://x.com/test'};
+  const save=(changes={},cookie=owner)=>api('admin/social',{...body,...changes},cookie);
+  assert.equal((await json('public')).social.discord,'');
+  assert.equal((await save({},viewer)).status,403);
+  await api('admin/staff',{id:uuid(),email:'staff@example.test',role:'Viewer'},owner);
+  assert.equal((await save({},viewer)).status,403);
+  for(const x of ['javascript:alert(1)','http://x.com/test','https://x.com.example.test/test','https://user@x.com/test'])
+    assert.equal((await save({x})).status,400);
+  assert.equal((await save()).status,200);
+  assert.equal((await save()).status,200);
+  assert.equal((await save({id:uuid(),x:''})).status,409);
+  const settings=(await json('admin?view=settings',undefined,owner)).social;
+  assert.deepEqual(settings,{revision:1,discord:body.discord,telegram:body.telegram,x:body.x});
+  assert.deepEqual((await json('public')).social,settings);
+  assert.deepEqual((await json('mining',undefined,viewer)).social,settings);
+  assert.equal((await save({id:uuid(),revision:1,telegram:''})).status,200);
+  assert.equal((await json('public')).social.telegram,'');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM social_settings').get().n,2);
+  sql.close();
 });

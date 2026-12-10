@@ -17,6 +17,10 @@ export async function staffRole(env,user){
   return row&&row.role!=='Removed'?row.role:null;
 }
 const adminPermissions={view:['Owner','Support','Viewer'],support:['Owner','Support'],notes:['Owner','Support'],money:['Owner'],accounts:['Owner'],settings:['Owner'],staff:['Owner'],jobs:['Owner'],backup:['Owner']};
+export async function socialSettings(db){
+  return await db.prepare('SELECT revision,discord,telegram,x FROM social_settings ORDER BY revision DESC LIMIT 1').bind().first()
+    || {revision:0,discord:'',telegram:'',x:''};
+}
 export async function accountState(db,account){
   const row=await db.prepare('SELECT status,reason,at FROM account_status WHERE account=? ORDER BY seq DESC LIMIT 1').bind(account).first();
   return row||{status:'Active',reason:null,at:null};
@@ -37,8 +41,8 @@ export async function notificationsRead(req,env,user,now){
 }
 // Tables included in an owner backup (sessions and sign-in attempts are deliberately excluded).
 export const adminBackupTables=['accounts','demo_ledger','mining_settings','mining_referrals','mining_deposits','mining_contracts','contract_actions','mining_withdrawals','mining_rates','mining_poll',
-  'support_tickets','support_messages','ledger_adjustments','staff_events','account_status','account_notes','notifications','job_runs','backup_log','email_log','error_log','account_deletions','backup_runs','core_wallet','core_invoices','core_payouts','core_addresses','core_receipts','core_scan','core_batches','preview_addresses'];
-export const adminSchemaVersion='0015_batch_payouts';
+  'support_tickets','support_messages','ledger_adjustments','staff_events','account_status','account_notes','notifications','job_runs','backup_log','email_log','error_log','account_deletions','backup_runs','core_wallet','core_invoices','core_payouts','core_addresses','core_receipts','core_scan','core_batches','preview_addresses','social_settings'];
+export const adminSchemaVersion='0016_social_links';
 function adminMicro(value,signed){
   const text=String(value??'').trim();
   if(!(signed?/^-?\d{1,7}(\.\d{1,6})?$/:/^\d{1,7}(\.\d{1,6})?$/).test(text))return 0;
@@ -53,6 +57,7 @@ const adminAuditBase=`SELECT x.*,ae.email AS actor_email,ac.email AS account_ema
   UNION ALL SELECT w.reviewed,w.reviewer,'Withdrawal '||lower(w.status),'Withdrawals',w.id,w.owner,w.amount,CASE WHEN w.receipt IS NOT NULL THEN 'Reference '||w.receipt END FROM mining_withdrawals w WHERE w.reviewed IS NOT NULL
   UNION ALL SELECT c.at,c.actor,'Contract '||CASE c.action WHEN 'Delete' THEN 'retired' ELSE lower(c.action) END,'Contracts',c.contract,m.owner,NULL,c.reason||CASE WHEN c.until_at IS NOT NULL THEN ' · until '||datetime(c.until_at/1000,'unixepoch')||' UTC' ELSE '' END FROM contract_actions c JOIN mining_contracts m ON m.deposit=c.contract
   UNION ALL SELECT s.changed,s.actor,'Settings revision '||s.revision,'Settings',CAST(s.revision AS TEXT),NULL,NULL,printf('%s mode · %.6f DOGE per MH/s · %d days · %.6f DOGE/MH/s/day · %.2f%% referral · %d min refresh · credits every %d min · limits: %d codes/h, %d pending deposits, withdraw %.6f–%.6f DOGE per 24 h, %d-day sessions, wallet sign-in %s%s, deposit requests %s',s.mode,s.price/1e6,s.days,s.daily/1e6,s.commission/100.0,s.minutes,s.credit,s.otp_hour,s.pending_deposits,s.min_withdraw/1e6,s.daily_withdraw/1e6,s.session_days,CASE WHEN s.wallet_login THEN 'on' ELSE 'off' END,CASE WHEN s.wallet_login AND s.wallet_verify THEN ' (signed message required)' ELSE '' END,CASE WHEN s.deposits_open THEN 'on' ELSE 'paused' END) FROM mining_settings s
+  UNION ALL SELECT changed,actor,'Social links updated','Settings',CAST(revision AS TEXT),NULL,NULL,NULL FROM social_settings
   UNION ALL SELECT a.created,a.actor,'Balance adjustment','Accounts',a.id,a.account,a.amount,a.reason FROM ledger_adjustments a
   UNION ALL SELECT m.created,m.author,CASE WHEN m.kind='Status' THEN 'Ticket '||lower(m.body) ELSE 'Support reply' END,'Support',m.ticket,t.owner,NULL,CASE WHEN m.kind='Message' THEN substr(m.body,1,140) END FROM support_messages m JOIN support_tickets t ON t.id=m.ticket WHERE m.staff=1
   UNION ALL SELECT s.at,s.actor,CASE s.status WHEN 'Frozen' THEN 'Account frozen' ELSE 'Account unfrozen' END,'Accounts',CAST(s.seq AS TEXT),s.account,NULL,s.reason FROM account_status s
@@ -85,9 +90,26 @@ export async function adminApi(req,env,user,route,now){
   if(req.method==='POST'){
     const data=await req.json().catch(()=>({}));
     if(!adminUuid.test(String(data.id)))return adminReply({error:'Invalid request reference.'},400);
-    const perm={'/api/admin/support':'support','/api/admin/adjust':'money','/api/admin/staff':'staff','/api/admin/status':'accounts','/api/admin/note':'notes','/api/admin/jobs':'jobs','/api/admin/email-test':'settings'}[route];
+    const perm={'/api/admin/support':'support','/api/admin/adjust':'money','/api/admin/staff':'staff','/api/admin/status':'accounts','/api/admin/note':'notes','/api/admin/jobs':'jobs','/api/admin/email-test':'settings','/api/admin/social':'settings'}[route];
     if(perm&&!may(perm))return denied();
-    if(route==='/api/admin/staff'){
+    if(route==='/api/admin/social'){
+      const hosts={discord:['discord.gg','discord.com'],telegram:['t.me','telegram.me'],x:['x.com','twitter.com']};
+      const links=[];
+      for(const [platform,domains] of Object.entries(hosts)){
+        const raw=data[platform];
+        if(typeof raw!=='string'||raw.length>2048)return adminReply({error:'Invalid '+platform+' link.'},400);
+        if(!raw.trim()){links.push('');continue}
+        const url=URL.parse(raw.trim());
+        if(!url||url.protocol!=='https:'||url.username||url.password||url.port||!domains.includes(url.hostname.replace(/^www\./,'')))
+          return adminReply({error:'Use an HTTPS link on '+domains.join(' or ')+'.'},400);
+        links.push(url.href);
+      }
+      const saved=await q(`INSERT INTO social_settings(request_id,discord,telegram,x,actor,changed)
+        SELECT ?,?,?,?,?,? WHERE ?=(SELECT COALESCE(MAX(revision),0) FROM social_settings)
+        ON CONFLICT(request_id) DO NOTHING`,data.id,...links,user.id,now,data.revision??-1).run();
+      if(!saved.meta.changes&&!await q('SELECT 1 FROM social_settings WHERE request_id=?',data.id).first())
+        return adminReply({error:'Social links changed in another session. Reload Settings before saving.'},409);
+    }else if(route==='/api/admin/staff'){
       const email=String(data.email||'').trim().toLowerCase(),r=data.role;
       if(email.length>254||!/^\S+@\S+\.\S+$/.test(email)||!['Support','Viewer','Removed'].includes(r))return adminReply({error:'Enter a valid email and role.'},400);
       if(env.DOGEMINE_OWNER_EMAIL&&email===env.DOGEMINE_OWNER_EMAIL.trim().toLowerCase())return adminReply({error:'The owner is set by DOGEMINE_OWNER_EMAIL and cannot be changed here.'},400);
@@ -266,7 +288,7 @@ async function adminRead(req,env,user,role,may,now){
     }
     data={...await paged(adminAuditBase,where,'at DESC',params),actors:(await all('SELECT DISTINCT actor_email FROM ('+adminAuditBase+') WHERE actor_email IS NOT NULL ORDER BY 1')).map(r=>r.actor_email)};
   }else if(view==='settings'){
-    data={settings:await all('SELECT s.*,a.email FROM mining_settings s LEFT JOIN accounts a ON a.id=s.actor ORDER BY s.revision DESC LIMIT 200')};
+    data={social:await socialSettings(env.DB),settings:await all('SELECT s.*,a.email FROM mining_settings s LEFT JOIN accounts a ON a.id=s.actor ORDER BY s.revision DESC LIMIT 200')};
   }else if(view==='system'){
     data={node:env.core?await env.core.status():null,
       email:{...(({provider,from,site,configured})=>({provider,from,site,configured}))(emailConfig(env)),

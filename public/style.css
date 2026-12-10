@@ -119,3 +119,5 @@ main:focus{outline:none}
 button.linkish{background:none;border:0;padding:0;min-height:44px;margin-top:6px;color:#795014;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 button.linkish:hover{color:#3c280c}
 .signin-loading{min-height:150px}
+
+.site-social{display:grid;gap:.5rem}.dashboard-foot .site-social{justify-items:end}
