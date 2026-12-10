@@ -18,7 +18,7 @@ test('pruned Core settles an invoice and recovers a lost payout reply', {skip:!p
     assert.equal(health.state,'Synchronized');
     assert.equal(health.wallet,'Signing available');
     sql.exec("INSERT INTO accounts(id,email,created_at) VALUES('a','a@example.invalid',0)");
-    sql.exec("INSERT INTO mining_deposits VALUES('d','a',1000000,0,NULL,NULL,NULL,1000000,365,100,0)");
+    sql.exec("INSERT INTO mining_deposits(id,owner,amount,created,confirmed,reviewer,sponsor,price,days,daily,commission) VALUES('d','a',1000000,0,NULL,NULL,NULL,1000000,365,100,0)");
     await core.invoice('d');
     const address=sql.prepare('SELECT address FROM core_invoices').get().address;
     await rpc('sendtoaddress',[address,1]);

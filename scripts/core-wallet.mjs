@@ -102,7 +102,7 @@ export async function openCoreWallet(sql, rpc, confirmations = 6, chain = 'main'
         let remaining=Math.floor(total/100);
         while(remaining>0){
           const amount=Math.min(remaining,1e12), id=crypto.randomUUID(), now=Date.now();
-          sql.prepare('INSERT INTO mining_deposits VALUES(?,?,?,?,NULL,NULL,?,?,?,?,?)')
+          sql.prepare('INSERT INTO mining_deposits(id,owner,amount,created,confirmed,reviewer,sponsor,price,days,daily,commission) VALUES(?,?,?,?,NULL,NULL,?,?,?,?,?)')
             .run(id,account.owner,amount,now,sponsor??null,terms.price,terms.days,terms.daily,terms.commission);
           sql.prepare("UPDATE mining_deposits SET confirmed=?,reviewer='dogecoin-core' WHERE id=?").run(now,id);
           remaining-=amount;
@@ -188,8 +188,8 @@ export async function openCoreWallet(sql, rpc, confirmations = 6, chain = 'main'
   }
   async function poll() {
     await ready();
-    for (const row of sql.prepare('SELECT id FROM mining_deposits WHERE confirmed IS NULL AND id NOT IN (SELECT deposit FROM core_invoices)').all()) await invoice(row.id);
-    const pending = sql.prepare('SELECT d.id,d.amount,i.address FROM mining_deposits d JOIN core_invoices i ON i.deposit=d.id WHERE d.confirmed IS NULL').all();
+    for (const row of sql.prepare('SELECT id FROM external_deposits WHERE confirmed IS NULL AND id NOT IN (SELECT deposit FROM core_invoices)').all()) await invoice(row.id);
+    const pending = sql.prepare('SELECT d.id,d.amount,i.address FROM external_deposits d JOIN core_invoices i ON i.deposit=d.id WHERE d.confirmed IS NULL').all();
     for (const d of pending) {
       const received = await rpc('getreceivedbyaddress',[d.address,confirmations]);
       if (Number.isFinite(received) && Math.round(received*1e8) >= d.amount*100)

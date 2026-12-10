@@ -33,7 +33,7 @@ export async function runJobs(env,source,now=Date.now()){
     // 4. Daily summary for staff (once per UTC day)
     const day=new Date(now).toISOString().slice(0,10);
     const count=async(sql,...args)=>(await q(sql,...args).first()).n;
-    const deposits=await count('SELECT COUNT(*) AS n FROM mining_deposits WHERE confirmed IS NULL');
+    const deposits=await count('SELECT COUNT(*) AS n FROM external_deposits WHERE confirmed IS NULL');
     const withdrawals=await count("SELECT COUNT(*) AS n FROM mining_withdrawals WHERE status='Pending'");
     const tickets=await count("SELECT COUNT(*) AS n FROM support_tickets WHERE status='Open'");
     const joined=await count('SELECT COUNT(*) AS n FROM accounts WHERE created_at>?',now-86400000);

@@ -12,7 +12,7 @@ export async function exportAccount(env,user,now){
     account:{...account,signUp:account.wallet?'Dogecoin address':'Email'},
     referredBy:(await db.prepare('SELECT sponsor FROM mining_referrals WHERE owner=?').bind(id).first())?.sponsor||null,
     ledger:await all('SELECT reference,amount_micro,description,created_at FROM demo_ledger WHERE account_id=? ORDER BY created_at',id),
-    deposits:await all('SELECT id,amount,created,confirmed,price,days,daily FROM mining_deposits WHERE owner=? ORDER BY created',id),
+    deposits:await all('SELECT id,amount,created,confirmed,price,days,daily FROM external_deposits WHERE owner=? ORDER BY created',id),
     contracts:await all('SELECT deposit,mh,daily,start,end,credited FROM mining_contracts WHERE owner=? ORDER BY start',id),
     contractChanges:await all('SELECT a.contract,a.action,a.at,a.until_at,a.reason FROM contract_actions a JOIN mining_contracts c ON c.deposit=a.contract WHERE c.owner=? ORDER BY a.seq',id),
     withdrawals:await all('SELECT id,amount,address,created,status,reviewed,receipt,chain_txid FROM mining_withdrawals WHERE owner=? ORDER BY created',id),

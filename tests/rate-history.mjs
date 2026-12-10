@@ -5,9 +5,9 @@ import {readFileSync} from 'node:fs';
 import {settlement,verifiedBlock} from '../worker/rates.mjs';
 test('offline settlement preserves fixed earnings, applies verified samples until expiry and resumes the contract rate',async()=>{
  const sql=new DatabaseSync(':memory:');
- for(const name of ['0000_shared_accounts','0001_shared_mining','0002_mining_rates','0003_contract_actions','0004_admin_support','0005_reward_credit_period','0006_operations','0007_wallet_login','0008_wallet_accounts','0009_email_notifications','0010_hardening','0011_deposit_switch','0012_core_wallet','0013_account_addresses','0014_payment_controls','0015_batch_payouts','0016_social_links'])sql.exec(readFileSync('drizzle/'+name+'.sql','utf8'));
+ for(const name of ['0000_shared_accounts','0001_shared_mining','0002_mining_rates','0003_contract_actions','0004_admin_support','0005_reward_credit_period','0006_operations','0007_wallet_login','0008_wallet_accounts','0009_email_notifications','0010_hardening','0011_deposit_switch','0012_core_wallet','0013_account_addresses','0014_payment_controls','0015_batch_payouts','0016_social_links','0017_balance_purchases'])sql.exec(readFileSync('drizzle/'+name+'.sql','utf8'));
  const day=86400000;
- sql.exec("INSERT INTO accounts(id,email,created_at) VALUES('u','u@example.com',0); INSERT INTO mining_deposits VALUES('d','u',1000000,0,NULL,NULL,NULL,1000000,365,1000,0); UPDATE mining_deposits SET confirmed=0");
+ sql.exec("INSERT INTO accounts(id,email,created_at) VALUES('u','u@example.com',0); INSERT INTO mining_deposits(id,owner,amount,created,confirmed,reviewer,sponsor,price,days,daily,commission) VALUES('d','u',1000000,0,NULL,NULL,NULL,1000000,365,1000,0); UPDATE mining_deposits SET confirmed=0");
  const setting=sql.prepare('INSERT INTO mining_settings(request_id,actor,changed,mode,minutes,price,days,daily,commission) VALUES(?,?,?,?,20,1000000,365,1000,0)');
  setting.run('one','owner',day,'network');
  sql.prepare("INSERT INTO mining_rates(effective,mode,rate,expires,revision) VALUES(?,'network',2000,?,1)").run(day*1.5,day*2.5);

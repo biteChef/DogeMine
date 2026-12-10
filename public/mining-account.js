@@ -77,7 +77,9 @@ function rateDetails(){
 }
 setInterval(()=>{
   if(!snap||document.hidden)return;
-  const v=money(liveBalance())+' DOGE';
+  const available=liveBalance(),v=money(available)+' DOGE';
+  const walletSwitch=document.querySelector('.wallet-switch');
+  if(!dirty&&walletSwitch&&Boolean(walletSwitch.querySelector('[data-value="Buy hashrate"]'))!==(available>0))render();
   document.querySelectorAll('[data-mining-balance]').forEach(el=>el.textContent=v);
 },250);
 
@@ -130,7 +132,7 @@ function txRows(){
   return rows.sort((a,b)=>b.t-a.t);
 }
 const receiptButton=x=>'<button type="button" data-action="receipt" data-value="'+esc(x.ref)+'">Receipt</button>';
-function history(limit){
+function transactionHistory(limit){
   let rows=txRows();
   if(limit)rows=rows.slice(0,limit);else if(ledgerView.type!=='All')rows=rows.filter(x=>x.type===ledgerView.type);
   const pages=Math.max(1,Math.ceil(rows.length/10));
@@ -159,7 +161,7 @@ function overview(){
   const start=new Date().setHours(0,0,0,0),today=rewards().filter(x=>x.created_at>=start).reduce((n,x)=>n+x.amount_micro,0)+liveEarned();
   return '<div class="metrics">'+balance()+metric('Mining speed',formatHash(power()),'mining')+metric('Mined today',money(today)+' DOGE','coins')+'</div>'+
     '<div class="grid">'+chart()+statusCard()+'</div>'+invite()+
-    '<div class="panel"><div class="head"><h2>Recent transactions</h2><a href="#transactions">View all →</a></div>'+history(3)+'</div>';
+    '<div class="panel"><div class="head"><h2>Recent transactions</h2><a href="#transactions">View all →</a></div>'+transactionHistory(3)+'</div>';
 }
 function contractTable(){
   const now=Date.now();
@@ -172,8 +174,8 @@ function contractTable(){
 function mining(){
   return '<div class="grid"><div class="panel miner-card"><h2>DogeMine Cloud Miner</h2><p class="helptext">Daily output · '+money(perDay())+' DOGE</p><p class="helptext">'+rateDetails()+'</p><a class="btn gold" href="#deposit">Buy hashpower</a></div>'+statusCard()+'</div>'+contractTable()+chart();
 }
-function quote(amount){
-  const t=snap.terms;if(!(amount>0&&amount<=1000000))return '';
+function quote(amount,t=snap.terms){
+  if(!(amount>0&&amount<=1000000))return '';
   const mh=amount*1e6/t.price,rate=dailyRate(t.daily);
   return formatHash(mh)+' for '+t.days+' days · '+(rate===null?'Waiting for a verified rate':money(mh*rate)+' DOGE per day · '+money(mh*rate*t.days)+' DOGE over the full term');
 }
@@ -187,9 +189,17 @@ function depositAddressPanel(){
   return '<div class="deposit-details"><figure aria-label="Scan Dogecoin deposit address">'+qr.createSvgTag(4,16)+'</figure><div><label for="deposit-address">'+(snap.depositPreview?'Preview deposit address':'Your Dogecoin deposit address')+'</label><div class="address-field"><input id="deposit-address" readonly value="'+esc(address)+'"><button type="button" data-action="copy" data-value="'+esc(address)+'">Copy</button></div><p>'+(snap.depositPreview?'Local preview only. This QR and address cannot receive coins.':'Scan or copy this address and send any amount of DOGE. You can use the same address again.')+'</p><p>Mining starts after '+(snap.confirmations??6)+' confirmations. Each '+money(snap.terms.price)+' DOGE buys 1 MH/s.</p></div></div>';
 }
 function wallet(){
-  const w=walletTab==='Withdraw',t=snap.terms,first=!snap.deposits.length,sponsor=first&&savedRef()!==snap.user.id?savedRef():'';
+  const canBuy=liveBalance()>0;
+  if(walletTab==='Buy hashrate'&&!canBuy){
+    walletTab='Deposit';
+    if(location.hash==='#purchase')window.history.replaceState(null,'','#deposit');
+  }
+  const buying=walletTab==='Buy hashrate',w=walletTab==='Withdraw',t=snap.terms,first=!snap.deposits.length,sponsor=first&&savedRef()!==snap.user.id?savedRef():'';
   let form;
-  if(w&&review)form='<p class="helptext">Review your request · the amount is reserved when you submit.</p><div class="line">Recipient <b style="overflow-wrap:anywhere">'+esc(review.address)+'</b></div><div class="line">Amount <b>'+money(Math.round(review.amount*1e6))+' DOGE</b></div><div class="line">Fee <b>0.000000 DOGE</b></div><button type="button" class="gold" data-action="confirm-withdraw">Submit request</button> <button type="button" data-action="cancel">Back</button>';
+  if(buying)form='<form id="balance-purchase-form" data-revision="'+t.revision+'" data-price="'+t.price+'" data-days="'+t.days+'"><p>Spend your available DOGE to start a mining contract. Each '+money(t.price)+' DOGE buys 1 MH/s for '+t.days+' days.</p>'+
+    '<label for="d-amount">Amount to spend in DOGE</label><input id="d-amount" name="amount" type="number" min="0.000001" max="1000000" step="0.000001" required placeholder="0.00"><output class="purchase-preview" id="purchase-preview" aria-live="polite"></output>'+
+    '<p class="error" role="alert"></p><button class="gold">Buy hashrate</button></form>';
+  else if(w&&review)form='<p class="helptext">Review your request · the amount is reserved when you submit.</p><div class="line">Recipient <b style="overflow-wrap:anywhere">'+esc(review.address)+'</b></div><div class="line">Amount <b>'+money(Math.round(review.amount*1e6))+' DOGE</b></div><div class="line">Fee <b>0.000000 DOGE</b></div><button type="button" class="gold" data-action="confirm-withdraw">Submit request</button> <button type="button" data-action="cancel">Back</button>';
   else if(w)form='<form id="withdraw-form"><p class="helptext">Requested DOGE is reserved when you submit. '+(snap.livePayments&&t.auto_withdraw_limit?'Requests up to '+money(t.auto_withdraw_limit)+' DOGE are automatically approved. Larger requests need owner approval. ':'Requests need owner approval. ')+'Minimum '+money(t.min_withdraw)+' DOGE · up to '+money(t.daily_withdraw)+' DOGE per 24 hours.</p><label for="w-address">Recipient DOGE address</label>'+(isWallet()?'<input id="w-address" name="address" readonly value="'+esc(snap.user.wallet)+'"><small>Your wallet account always withdraws to the address you signed up with. It can’t be changed.</small>':'<input id="w-address" name="address" required maxlength="34" placeholder="D…" autocomplete="off">')+'<label for="w-amount">Amount in DOGE</label><input id="w-amount" name="amount" type="number" min=".000001" max="1000000" step=".000001" required placeholder="0.00"><p class="error" id="error"></p><button class="gold">Review withdrawal</button></form>';
   else if(snap.livePayments||snap.depositPreview)form=depositAddressPanel();
   else form='<p class="helptext">Simulated deposits only. No coins are transferred.</p>'+
@@ -197,9 +207,9 @@ function wallet(){
     (first?'<label for="d-sponsor">Referrer account ID <small>(optional, first deposit only)</small></label><input id="d-sponsor" name="sponsor" maxlength="150" value="'+esc(sponsor)+'">':'')+
     '<p class="error" id="error"></p><button class="gold">Create deposit request</button></form>';
   if(w&&!t.withdrawals_open)form='<p>New withdrawal requests are temporarily paused. Existing requests are shown below.</p>';
-  if(!w&&!snap.livePayments&&!snap.depositPreview&&!t.deposits_open)form='<p class="history-empty">Deposit requests are paused right now. Your balance and existing contracts are not affected; please check back later.</p>';
-  if(snap.account?.status==='Frozen')form='<p class="history-empty">Deposits and withdrawals are paused while your account is frozen.</p><a class="btn" href="#help">Contact support</a>';
-  return '<div class="wallet-layout">'+balance(true)+'<div class="wallet-switch">'+tabs(['Deposit','Withdraw'],walletTab,'wallet')+'</div><section class="panel form wallet-form"><div class="head"><h2>'+walletTab+' DOGE</h2><button type="button" data-calculator>Mining calculator</button></div>'+form+'</section>'+walletActivity(w)+'</div>';
+  if(!w&&!buying&&!snap.livePayments&&!snap.depositPreview&&!t.deposits_open)form='<p class="history-empty">Deposit requests are paused right now. Your balance and existing contracts are not affected; please check back later.</p>';
+  if(snap.account?.status==='Frozen')form='<p class="history-empty">Deposits, withdrawals and purchases are paused while your account is frozen.</p><a class="btn" href="#help">Contact support</a>';
+  return '<div class="wallet-layout">'+balance(true)+'<div class="wallet-switch">'+tabs(canBuy?['Deposit','Withdraw','Buy hashrate']:['Deposit','Withdraw'],walletTab,'wallet')+'</div><section class="panel form wallet-form"><div class="head"><h2>'+(buying?'Buy hashrate':walletTab+' DOGE')+'</h2><button type="button" data-calculator>Mining calculator</button></div>'+form+'</section>'+(buying?'':walletActivity(w))+'</div>';
 }
 function walletActivity(w){
   if(w){
@@ -210,7 +220,7 @@ function walletActivity(w){
 }
 function transactions(){
   const types=['All',...new Set(txRows().map(x=>x.type))];
-  return '<section class="panel"><div class="head"><h2>Transaction history</h2><button type="button" data-action="export">'+icon('transactions')+' Export CSV</button></div><div class="ledger-fields"><label>Type<select data-ledger="type">'+types.map(x=>'<option '+(x===ledgerView.type?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label></div>'+history(0)+'</section>';
+  return '<section class="panel"><div class="head"><h2>Transaction history</h2><button type="button" data-action="export">'+icon('transactions')+' Export CSV</button></div><div class="ledger-fields"><label>Type<select data-ledger="type">'+types.map(x=>'<option '+(x===ledgerView.type?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label></div>'+transactionHistory(0)+'</section>';
 }
 function referral(){
   const c=commissions(),rate=snap.terms.commission/100;
@@ -315,14 +325,15 @@ function render(){
   const [first='',...rest]=location.hash.slice(1).split('/'),route=first.toLowerCase();
   const pages=Object.keys(pageBody).filter(p=>p!=='Admin'||snap.admin);
   let page=pages.find(p=>p.toLowerCase()===route)||'Overview';
-  if(['deposit','withdraw'].includes(route)){page='Wallet';const tab=route==='deposit'?'Deposit':'Withdraw';if(tab!==walletTab)review=null;walletTab=tab}
+  if(['deposit','withdraw','purchase'].includes(route)){page='Wallet';const tab={deposit:'Deposit',withdraw:'Withdraw',purchase:'Buy hashrate'}[route];if(tab!==walletTab)review=null;walletTab=tab}
   const badges={Admin:snap.role==='Viewer'?0:snap.admin?snap.queue.length:0,Help:snap.support?.answered||0,Notifications:snap.unread||0};
   app.innerHTML='<a class="skip" href="#content" data-skip>Skip to main content</a>'+'<div class="shell"><aside class="side"><a href="/" aria-label="DogeMine home">'+logo+'</a><nav aria-label="Dashboard">'+pages.map(p=>'<a class="'+(page===p?'active':'')+'" href="#'+p.toLowerCase()+'"'+(page===p?' aria-current="page"':'')+'>'+icon(pageIcons[p])+p+(badges[p]?' <small class="tag"><span class="sr-only">, </span>'+badges[p]+'<span class="sr-only"> new</span></small>':'')+'</a>').join('')+
     '<button type="button" data-action="logout">Sign out</button><a class="exit" href="/">'+icon('logout')+' Home</a></nav></aside>'+
     '<main class="main" id="content" tabindex="-1"><header class="head"><h1>'+page+'</h1><div class="row"><button type="button" class="account-chip" data-action="copy" data-value="'+esc(snap.user.wallet||snap.user.id)+'" title="'+(isWallet()?'Copy your wallet address':'Copy your account ID')+'"><img class="account-mark" src="/assets/brand/dogemine-mark.svg" alt=""><span>'+esc(isWallet()?snap.user.wallet.slice(0,6)+'…'+snap.user.wallet.slice(-4):snap.user.email)+'</span>'+icon('copy')+'</button><a class="bell" href="#notifications" aria-label="Notifications'+(snap.unread?', '+snap.unread+' unread':'')+'">'+icon('bell')+(snap.unread?'<span class="count">'+snap.unread+'</span>':'')+'</a><span class="sample">'+(snap.livePayments?'Dogecoin mainnet':snap.depositPreview?'Local demo wallet':'Simulated DOGE')+'</span></div></header>'+
     frozenBanner()+pageBody[page](rest)+'<footer class="dashboard-foot">'+socialFooter(snap.social)+'</footer></main></div>';
   dirty=false;
-  const amount=document.getElementById('d-amount');if(amount)amount.oninput=()=>document.getElementById('purchase-preview').textContent=quote(amount.valueAsNumber);
+  const amount=document.getElementById('d-amount'),quotedTerms=snap.terms;
+  if(amount)amount.oninput=()=>document.getElementById('purchase-preview').textContent=quote(amount.valueAsNumber,quotedTerms);
 }
 function signedOut(){
   snap=null;
@@ -353,7 +364,7 @@ app.addEventListener('click',async e=>{
   const b=e.target.closest('[data-action]');if(!b)return;
   const a=b.dataset.action,v=b.dataset.value;
   if(a==='range'){range=parseInt(v);render()}
-  else if(a==='wallet'){review=null;location.hash=v.toLowerCase()}
+  else if(a==='wallet'){review=null;location.hash=v==='Buy hashrate'?'purchase':v.toLowerCase()}
   else if(a==='page'){ledgerView.page+=Number(v);render()}
   else if(a==='receipt')showReceipt(v);
   else if(a==='cancel'){review=null;render()}
@@ -368,7 +379,15 @@ app.addEventListener('click',async e=>{
 app.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,el=f.elements,button=e.submitter||f.querySelector('button');
   const fail=msg=>{const el=f.querySelector('.error');if(el)el.textContent=msg;else note(msg)};
-  if(f.id==='deposit-form'){
+  if(f.id==='balance-purchase-form'){
+    const amount=el.amount.value,spend=Math.round(el.amount.valueAsNumber*1e6);
+    if(!Number.isSafeInteger(spend)||spend<=0||spend>liveBalance())return fail('Enter an amount within your available balance.');
+    const body={amount,revision:Number(f.dataset.revision)};
+    if(!confirm('Spend '+money(spend)+' DOGE from your balance to buy '+formatHash(spend/Number(f.dataset.price))+' for '+f.dataset.days+' days?'))return;
+    button.disabled=true;
+    if(await send('/purchase',{...body,id:key('purchase',body)},'Hashrate purchased · mining contract started'))delete keys.purchase;
+    else button.disabled=false;
+  }else if(f.id==='deposit-form'){
     const body={amount:el.amount.value,sponsor:el.sponsor?.value.trim()||''};
     button.disabled=true;
     if(await send('/deposit',{...body,id:key('deposit',body)},'Deposit request created')){try{localStorage.removeItem('dm-shared-ref')}catch{}}
