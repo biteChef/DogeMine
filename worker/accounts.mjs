@@ -1,5 +1,5 @@
 import {sharedMining} from './mining.mjs';
-import {adminApi,supportApi,notificationsRead} from './admin.mjs';
+import {adminApi,supportApi,notificationsRead,socialSettings} from './admin.mjs';
 import {ledgerTerms} from './rates.mjs';
 import {runJobs} from './jobs.mjs';
 import {verifyDogeSignature,waAddressHash} from './wallet-auth.mjs';
@@ -42,7 +42,7 @@ export async function accountApi(req,env,send=fetch){
     // the browser needs to simulate a wallet account locally.
     if(req.method!=='GET')return reply({error:'Method unavailable.'},405);
     const t=await ledgerTerms(env.DB);
-    return reply({livePayments:Boolean(env.core),walletLogin:Boolean(t.wallet_login),walletVerify:Boolean(t.wallet_login&&(env.core||t.wallet_verify)),turnstileSiteKey:turnstileOn(env)?env.TURNSTILE_SITE_KEY:null,
+    return reply({social:await socialSettings(env.DB),livePayments:Boolean(env.core),walletLogin:Boolean(t.wallet_login),walletVerify:Boolean(t.wallet_login&&(env.core||t.wallet_verify)),turnstileSiteKey:turnstileOn(env)?env.TURNSTILE_SITE_KEY:null,
       contact:env.DOGEMINE_CONTACT_EMAIL||env.DOGEMINE_OWNER_EMAIL||null,operator:env.DOGEMINE_OPERATOR_NAME||null,terms:{revision:t.revision,mode:t.mode,price:t.price,days:t.days,daily:t.daily,commission:t.commission,credit:t.credit,min_withdraw:t.min_withdraw,daily_withdraw:t.daily_withdraw,session_days:t.session_days}});
   }
   const isRead=['/api/account','/api/account/export','/api/mining','/api/admin','/api/support','/api/auth/sessions','/api/admin/backup'].includes(route);

@@ -6,10 +6,10 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const retired=['app.js','contracts.js','experience.js','console.js','admin.js','calculator.js','signup.js','shared-account.js','account.html','email-auth.json','wallet-ledger.js'];
 
-function landing({search='',hash='',fetchImpl,livePayments=false,walletLogin=false,walletVerify=false}={}){
+function landing({search='',hash='',fetchImpl,social={},livePayments=false,walletLogin=false,walletVerify=false}={}){
   const store=new Map(),calls={replace:null,assign:null};
   const base=fetchImpl||(async()=>({ok:false,json:async()=>({})}));
-  const doFetch=async(url,opts)=>url==='/api/public'?{ok:true,json:async()=>({livePayments,walletLogin,walletVerify})}:base(url,opts);
+  const doFetch=async(url,opts)=>url==='/api/public'?{ok:true,json:async()=>({social,livePayments,walletLogin,walletVerify})}:base(url,opts);
   const app={innerHTML:'',addEventListener(){}};
   const location={search,hash,replace:u=>calls.replace=u,assign:u=>calls.assign=u};
   const context=vm.createContext({
@@ -18,6 +18,7 @@ function landing({search='',hash='',fetchImpl,livePayments=false,walletLogin=fal
     localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)},
     fetch:doFetch,Error,Object,String,JSON,crypto:require('node:crypto').webcrypto,BigInt,Uint8Array
   });
+  vm.runInContext(fs.readFileSync('public/social-links.js','utf8'),context);
   vm.runInContext(fs.readFileSync('public/landing.js','utf8'),context);
   return {app,calls,store,run:code=>vm.runInContext(code,context)};
 }
@@ -35,6 +36,11 @@ test('the landing page loads only current scripts and offers email sign-in',asyn
   assert.doesNotMatch(app.innerHTML,/already have a code/i);
   assert.doesNotMatch(app.innerHTML,/Doge wallet/,'no wallet option unless the owner turns it on');
   assert.match(app.innerHTML,/simulated DOGE/);
+  assert.ok(app.innerHTML.includes('© '+new Date().getUTCFullYear()+' DogeMine.'));
+  assert.doesNotMatch(app.innerHTML,/aria-label="DogeMine social media"/);
+  const configured=landing({social:{telegram:'https://t.me/testchannel'}});
+  await settle();
+  assert.match(configured.app.innerHTML,/href="https:\/\/t\.me\/testchannel"/);
   for(const file of fs.readdirSync('public').filter(f=>f.endsWith('.js')||f.endsWith('.html'))){
     if(retired.includes(file))continue;
     const text=fs.readFileSync('public/'+file,'utf8');

@@ -43,7 +43,7 @@ function header(){
     '</nav><a class="btn" href="/mining-account">'+(signedIn?'Open dashboard':'Dashboard')+'</a><button class="publicmenu" data-action="menu" aria-label="Toggle navigation" aria-controls="site-links">'+icon('menu')+'</button></div></header>';
 }
 function footer(){
-  return '<footer class="foot"><div class="wrap"><b>DogeMine</b><span>'+(publicInfo.livePayments?'Dogecoin mainnet payments':'Payments simulated · no real funds')+'</span><nav class="foot-links" aria-label="Legal"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="/mining-account#help">Help</a></nav><doge-social></doge-social></div></footer>';
+  return '<footer class="foot"><div class="wrap"><b>DogeMine</b><span>'+(publicInfo.livePayments?'Dogecoin mainnet payments':'Payments simulated · no real funds')+'</span><nav class="foot-links" aria-label="Legal"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="/mining-account#help">Help</a></nav>'+socialFooter(publicInfo.social)+'</div></footer>';
 }
 function signIn(){
   if(signedIn)return '<div class="panel signed-in"><p>Signed in as <b>'+esc(signedIn.email)+'</b></p><a class="btn gold" href="/mining-account">Open your dashboard →</a></div>';
