@@ -271,10 +271,19 @@ function previewText(mode,price,days,daily){
   const mh=100/price,total=mh*daily*days;
   return 'Example: 100 DOGE buys '+formatHash(mh)+' → '+(mh*daily).toFixed(6)+' DOGE per day, '+total.toFixed(6)+' DOGE over '+days+' days'+(mode==='fixed'?' ('+total.toFixed(2)+'% of the deposit returned)':' at fixed rates');
 }
+function nodePanel(){
+  const node=owner.node;
+  if(!node)return '<section class="panel"><h2>Dogecoin Core</h2><p>Node payments are disabled in this environment.</p></section>';
+  const header='<section class="panel"><div class="head"><h2>Dogecoin Core</h2><button type="button" data-node-check>Check now</button></div>';
+  const checked='<p class="helptext">Last checked '+time(node.checked)+'</p></section>';
+  if(!node.reachable)return header+'<p class="tag warn">RPC unavailable</p><p>Check the node service, RPC address and credentials.</p>'+checked;
+  return header+'<p class="tag">Online</p>'+list(['Network','Chain','Blocks / headers','Pruning','Wallet'],
+    [[esc(node.network),esc(node.state),esc(node.blocks)+' / '+esc(node.headers),node.pruned?'On':'Off',esc(node.wallet)]],'')+checked;
+}
 function ownerSystem(){
   const sec=owner.security;
   const onoff=(on,yes,no)=>on?'<span class="tag">'+yes+'</span>':'<span class="tag warn">'+no+'</span>';
-  return '<h1 class="sr-only">System</h1>'+errorsPanel()+'<div class="split">'+emailPanel()+
+  return '<h1 class="sr-only">System</h1>'+nodePanel()+errorsPanel()+'<div class="split">'+emailPanel()+
     '<section class="panel"><h2>Security</h2>'+
     '<div class="line">Bot check on sign-in (Cloudflare Turnstile) <b>'+onoff(sec.turnstile,'On','Off · set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY')+'</b></div>'+
     '<div class="line">External job trigger <b>'+(sec.jobSecret?'<span class="tag">Protected by DOGEMINE_JOB_SECRET</span>':'<span class="tag muted">Disabled</span>')+'</b></div>'+
@@ -362,6 +371,7 @@ app.addEventListener('click',e=>{
     ownerSend('/api/mining/review',{id:crypto.randomUUID(),action:'Approve selected',withdrawals:ids},'Selected withdrawals approved').finally(()=>{approve.disabled=false});
     return;
   }
+  if(e.target.closest('[data-node-check]')){if(!ownerLoading)loadOwner(ownerQuery('System',''));return}
   const jb=e.target.closest('[data-owner-jobs]');if(jb){jb.disabled=true;ownerSend('/api/admin/jobs',{id:crypto.randomUUID()},'Background jobs finished').then(()=>{jb.disabled=false});return}
   if(e.target.closest('[data-owner-reset]')){Object.assign(ownerView,{auditArea:'All',auditActor:'All',auditQuery:'',auditFrom:'',auditTo:''});resetPage();render()}
 });

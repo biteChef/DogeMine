@@ -2,6 +2,8 @@
 
 This guide takes DogeMine from your Mac to a live site at your own domain, for example `https://dogemine.example.com`.
 
+For real Dogecoin deposits and withdrawals, follow the [pruned-node and Cloudflare installation guide](droplet-node-cloudflare.md). It includes the matching network configuration, wallet backups, the Admin node check and first transactions.
+
 **What you end up with**
 
 ```

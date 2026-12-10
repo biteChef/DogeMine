@@ -20,12 +20,30 @@ export async function openCoreWallet(sql, rpc, confirmations = 6, chain = 'main'
   if(sql.prepare("SELECT 1 FROM sqlite_master WHERE name='core_restore_hold'").get())
     throw Error('Reconcile restored payments with the wallet before resuming. See docs/dogecoin-core.md');
   let anchor = sql.prepare('SELECT anchor FROM core_wallet').get()?.anchor;
+  function chainState(info) {
+    if(info.chain!==chain)return 'Wrong network';
+    if(!info.pruned)return 'Pruning disabled';
+    if(!info.blocks || info.blocks!==info.headers || info.initialblockdownload)return 'Synchronizing';
+    if(!(info.mediantime>Date.now()/1000-3600))return 'Chain tip is stale';
+    return 'Synchronized';
+  }
   async function ready() {
-    const info = await rpc('getblockchaininfo');
-    if (info.chain !== chain || !info.pruned || !info.blocks || info.blocks !== info.headers ||
-        info.initialblockdownload || !(info.mediantime > Date.now()/1000-3600))
-      throw Error('Dogecoin mainnet node must be pruned and synchronized');
-    if (anchor && !(await rpc('validateaddress',[anchor])).ismine) throw Error('Incorrect Dogecoin wallet');
+    const state=chainState(await rpc('getblockchaininfo'));
+    if(state!=='Synchronized')throw Error('Dogecoin node: '+state);
+    if(anchor && !(await rpc('validateaddress',[anchor])).ismine)throw Error('Incorrect Dogecoin wallet');
+  }
+  async function status() {
+    let info;
+    try {info=await rpc('getblockchaininfo')}
+    catch {return {checked:Date.now(),reachable:false}}
+    const result={reachable:true,network:info.chain,blocks:info.blocks,headers:info.headers,
+      pruned:info.pruned,state:chainState(info),wallet:'Unavailable'};
+    try {
+      const [wallet,address]=await Promise.all([rpc('getwalletinfo'),rpc('validateaddress',[anchor])]);
+      if(!address.ismine)result.wallet='Wallet mismatch';
+      else result.wallet=wallet.unlocked_until!==undefined && wallet.unlocked_until<=Date.now()/1000?'Locked':'Signing available';
+    } catch { /* The chain RPC can succeed even when wallet RPCs are unavailable. */ }
+    return {...result,checked:Date.now()};
   }
   await ready();
   if (!anchor) {
@@ -180,5 +198,5 @@ export async function openCoreWallet(sql, rpc, confirmations = 6, chain = 'main'
     await scanDeposits();
     await broadcast();
   }
-  return {accountAddress,invoice,approve,poll,confirmations};
+  return {accountAddress,invoice,approve,poll,status,confirmations};
 }
