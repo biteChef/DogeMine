@@ -206,7 +206,7 @@ test('daily backups are stored once a day, old copies are pruned, and owners can
   const run=sql.prepare('SELECT * FROM backup_runs').all();
   assert.equal(run.length,1);assert.equal(run[0].ok,1);assert.ok(run[0].rows>0);
   const copy=JSON.parse(store.get('dogemine-backup-'+today+'.json').body);
-  assert.equal(copy.schema,'0016_social_links');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
+  assert.equal(copy.schema,'0017_balance_purchases');assert.equal(copy.createdBy,'automatic');assert.ok(!('sessions' in copy.tables));
   const sys=await json('admin?view=system',null,owner);
   assert.equal(sys.autoBackups.configured,true);assert.equal(sys.autoBackups.keepDays,7);assert.equal(sys.autoBackups.stored.length,1);
   const dl=await api('admin/backup?key=dogemine-backup-'+today+'.json',null,owner);
@@ -342,5 +342,39 @@ test('only owners can publish footer links and stale edits preserve the current 
   assert.equal((await save({id:uuid(),revision:1,telegram:''})).status,200);
   assert.equal((await json('public')).social.telegram,'');
   assert.equal(sql.prepare('SELECT count(*) AS n FROM social_settings').get().n,2);
+  sql.close();
+});
+
+test('wallet balance purchases spend once, respect reservations and create ordinary mining contracts',async()=>{
+  const {api,json,login,sql}=setup();
+  const user=await login('miner@example.test'),owner=await login('owner@example.test');
+  const account='uid-miner@example.test',sponsor='uid-owner@example.test';
+  const purchase={id:uuid(),amount:'6',revision:0};
+  const buy=(changes={},cookie=user)=>api('mining/purchase',{...purchase,...changes},cookie);
+  assert.equal((await buy()).status,409);
+  sql.prepare('INSERT INTO mining_referrals(owner,sponsor) VALUES(?,?)').run(account,sponsor);
+  sql.prepare('INSERT INTO demo_ledger VALUES(?,?,?,?,?)').run(account,'initial',10000000,'Balance adjustment',Date.now());
+  assert.equal((await buy({revision:1})).status,409);
+  assert.equal((await buy({amount:'0.0000001'})).status,400);
+  await api('admin/status',{id:uuid(),account,status:'Frozen',reason:'test'},owner);
+  assert.equal((await buy()).status,423);
+  await api('admin/status',{id:uuid(),account,status:'Active',reason:'test'},owner);
+  const reserved={id:uuid(),amount:'4',address:'DDogepartyxxxxxxxxxxxxxxxxxxw1dfzr'};
+  assert.equal((await api('mining/withdraw',reserved,user)).status,200);
+  assert.equal((await buy({amount:'6.000001'})).status,409);
+  const responses=await Promise.all([buy(),buy({id:uuid()})]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  const view=await responses.find(r=>r.ok).json();
+  const bought=view.contracts[0],spent=view.ledger.filter(r=>r.description==='Hashpower purchase');
+  assert.equal(view.balance,0);assert.equal(view.deposits.length,0);
+  assert.equal(view.contracts.length,1);assert.equal(bought.mh,6);
+  assert.equal(bought.end-bought.start,365*86400000);
+  assert.equal(spent.length,1);assert.equal(spent[0].amount_micro,-6000000);
+  assert.equal((await buy({id:bought.deposit})).status,200,'retry after balance is spent');
+  assert.equal((await buy({id:bought.deposit,amount:'1'})).status,409);
+  assert.equal((await buy({id:bought.deposit},owner)).status,409);
+  assert.equal((await json('mining',undefined,owner)).balance,300000,'one referral commission');
+  assert.equal((await json('admin?view=deposits&filter=All',undefined,owner)).total,0);
+  assert.equal((await json('mining',undefined,user)).contracts.length,1);
   sql.close();
 });

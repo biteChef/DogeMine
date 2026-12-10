@@ -42,7 +42,7 @@ export async function notificationsRead(req,env,user,now){
 // Tables included in an owner backup (sessions and sign-in attempts are deliberately excluded).
 export const adminBackupTables=['accounts','demo_ledger','mining_settings','mining_referrals','mining_deposits','mining_contracts','contract_actions','mining_withdrawals','mining_rates','mining_poll',
   'support_tickets','support_messages','ledger_adjustments','staff_events','account_status','account_notes','notifications','job_runs','backup_log','email_log','error_log','account_deletions','backup_runs','core_wallet','core_invoices','core_payouts','core_addresses','core_receipts','core_scan','core_batches','preview_addresses','social_settings'];
-export const adminSchemaVersion='0016_social_links';
+export const adminSchemaVersion='0017_balance_purchases';
 function adminMicro(value,signed){
   const text=String(value??'').trim();
   if(!(signed?/^-?\d{1,7}(\.\d{1,6})?$/:/^\d{1,7}(\.\d{1,6})?$/).test(text))return 0;
@@ -53,7 +53,7 @@ const adminText=(value,max)=>{const t=String(value??'').trim();return t&&t.lengt
 
 // Every owner action, newest first, from the tables that already record them.
 const adminAuditBase=`SELECT x.*,ae.email AS actor_email,ac.email AS account_email FROM (
-  SELECT d.confirmed AS at,d.reviewer AS actor,'Deposit confirmed' AS action,'Deposits' AS area,d.id AS target,d.owner AS account,d.amount AS amount,NULL AS detail FROM mining_deposits d WHERE d.confirmed IS NOT NULL
+  SELECT d.confirmed AS at,d.reviewer AS actor,'Deposit confirmed' AS action,'Deposits' AS area,d.id AS target,d.owner AS account,d.amount AS amount,NULL AS detail FROM external_deposits d WHERE d.confirmed IS NOT NULL
   UNION ALL SELECT w.reviewed,w.reviewer,'Withdrawal '||lower(w.status),'Withdrawals',w.id,w.owner,w.amount,CASE WHEN w.receipt IS NOT NULL THEN 'Reference '||w.receipt END FROM mining_withdrawals w WHERE w.reviewed IS NOT NULL
   UNION ALL SELECT c.at,c.actor,'Contract '||CASE c.action WHEN 'Delete' THEN 'retired' ELSE lower(c.action) END,'Contracts',c.contract,m.owner,NULL,c.reason||CASE WHEN c.until_at IS NOT NULL THEN ' · until '||datetime(c.until_at/1000,'unixepoch')||' UTC' ELSE '' END FROM contract_actions c JOIN mining_contracts m ON m.deposit=c.contract
   UNION ALL SELECT s.changed,s.actor,'Settings revision '||s.revision,'Settings',CAST(s.revision AS TEXT),NULL,NULL,printf('%s mode · %.6f DOGE per MH/s · %d days · %.6f DOGE/MH/s/day · %.2f%% referral · %d min refresh · credits every %d min · limits: %d codes/h, %d pending deposits, withdraw %.6f–%.6f DOGE per 24 h, %d-day sessions, wallet sign-in %s%s, deposit requests %s',s.mode,s.price/1e6,s.days,s.daily/1e6,s.commission/100.0,s.minutes,s.credit,s.otp_hour,s.pending_deposits,s.min_withdraw/1e6,s.daily_withdraw/1e6,s.session_days,CASE WHEN s.wallet_login THEN 'on' ELSE 'off' END,CASE WHEN s.wallet_login AND s.wallet_verify THEN ' (signed message required)' ELSE '' END,CASE WHEN s.deposits_open THEN 'on' ELSE 'paused' END) FROM mining_settings s
@@ -173,7 +173,7 @@ const adminContractView=`SELECT c.*,o.email,o.wallet,ca.seq AS version,ca.action
 const adminHashrate=`(SELECT COALESCE(SUM(c.mh),0) FROM mining_contracts c ${adminLatestAction} WHERE c.owner=a.id AND ${adminState}='Mining')`;
 const adminAccountColumns=`a.id,a.email,a.wallet,a.created_at,COALESCE((SELECT SUM(amount_micro) FROM demo_ledger WHERE account_id=a.id),0) AS balance,
   (SELECT MAX(expires_at) FROM sessions WHERE account_id=a.id) AS session_expires,(SELECT sponsor FROM mining_referrals WHERE owner=a.id) AS sponsor,
-  (SELECT COALESCE(SUM(amount),0) FROM mining_deposits WHERE owner=a.id AND confirmed IS NOT NULL) AS deposited,
+  (SELECT COALESCE(SUM(amount),0) FROM external_deposits WHERE owner=a.id AND confirmed IS NOT NULL) AS deposited,
   (SELECT COALESCE(SUM(amount),0) FROM mining_withdrawals WHERE owner=a.id AND status='Paid') AS withdrawn,
   (SELECT COUNT(*) FROM support_tickets WHERE owner=a.id AND status<>'Closed') AS open_tickets,
   COALESCE((SELECT status FROM account_status WHERE account=a.id ORDER BY seq DESC LIMIT 1),'Active') AS status,
@@ -194,7 +194,7 @@ async function adminRead(req,env,user,role,may,now){
   };
   const terms=await ledgerTerms(db);
   const base={asOf:now,view,terms,owner:user,role,permissions:Object.keys(adminPermissions).filter(may),
-    counts:await one(`SELECT (SELECT COUNT(*) FROM mining_deposits WHERE confirmed IS NULL) AS deposits,(SELECT COUNT(*) FROM mining_withdrawals WHERE status='Pending') AS withdrawals,
+    counts:await one(`SELECT (SELECT COUNT(*) FROM external_deposits WHERE confirmed IS NULL) AS deposits,(SELECT COUNT(*) FROM mining_withdrawals WHERE status='Pending') AS withdrawals,
       (SELECT COUNT(*) FROM support_tickets WHERE status='Open') AS tickets`),
     rate:await one('SELECT * FROM mining_rates ORDER BY seq DESC LIMIT 1'),poll:await one('SELECT issue,next_check FROM mining_poll WHERE singleton=1')};
   const auditBase='SELECT * FROM ('+adminAuditBase+')';
@@ -216,13 +216,13 @@ async function adminRead(req,env,user,role,may,now){
         MIN(CASE WHEN COALESCE(ca.action,'')<>'Delete' AND c.end>?1 THEN c.end END) AS nextExpiry
         FROM mining_contracts c ${adminLatestAction}`,now,fresh??0),
       totals:await all('SELECT description,COUNT(*) AS count,SUM(amount_micro) AS amount FROM demo_ledger GROUP BY description'),
-      pending:await one(`SELECT (SELECT COUNT(*) FROM mining_deposits WHERE confirmed IS NULL) AS deposits,(SELECT COALESCE(SUM(amount),0) FROM mining_deposits WHERE confirmed IS NULL) AS depositAmount,
-        (SELECT MIN(created) FROM mining_deposits WHERE confirmed IS NULL) AS oldestDeposit,(SELECT COUNT(*) FROM mining_withdrawals WHERE status='Pending') AS withdrawals,
+      pending:await one(`SELECT (SELECT COUNT(*) FROM external_deposits WHERE confirmed IS NULL) AS deposits,(SELECT COALESCE(SUM(amount),0) FROM external_deposits WHERE confirmed IS NULL) AS depositAmount,
+        (SELECT MIN(created) FROM external_deposits WHERE confirmed IS NULL) AS oldestDeposit,(SELECT COUNT(*) FROM mining_withdrawals WHERE status='Pending') AS withdrawals,
         (SELECT COALESCE(SUM(amount),0) FROM mining_withdrawals WHERE status IN ('Pending','Approved','Sending')) AS withdrawalAmount,(SELECT MIN(created) FROM mining_withdrawals WHERE status='Pending') AS oldestWithdrawal,
         (SELECT COUNT(*) FROM mining_withdrawals WHERE status='Paid') AS paid,(SELECT COALESCE(SUM(amount),0) FROM mining_withdrawals WHERE status='Paid') AS paidAmount,
         (SELECT COUNT(*) FROM support_tickets WHERE status='Open') AS tickets,(SELECT MIN(updated) FROM support_tickets WHERE status='Open') AS oldestTicket`),
       flows:{
-        deposits:await all('SELECT '+bucket('confirmed')+' AS d,SUM(amount) AS amount FROM mining_deposits WHERE confirmed>=?1 GROUP BY 1',since,tz),
+        deposits:await all('SELECT '+bucket('confirmed')+' AS d,SUM(amount) AS amount FROM external_deposits WHERE confirmed>=?1 GROUP BY 1',since,tz),
         withdrawals:await all("SELECT "+bucket('reviewed')+" AS d,SUM(amount) AS amount FROM mining_withdrawals WHERE status='Paid' AND reviewed>=?1 GROUP BY 1",since,tz),
         rewards:await all("SELECT "+bucket('created_at')+" AS d,SUM(amount_micro) AS amount FROM demo_ledger WHERE description='Mining reward' AND created_at>=?1 GROUP BY 1",since,tz)
       },
@@ -245,7 +245,7 @@ async function adminRead(req,env,user,role,may,now){
       sponsor:account?.sponsor?await one('SELECT id,email,wallet FROM accounts WHERE id=?',account.sponsor):null,
       referred:account?await all('SELECT a.id,a.email,a.wallet FROM mining_referrals r JOIN accounts a ON a.id=r.owner WHERE r.sponsor=? ORDER BY a.created_at DESC LIMIT 100',id):[],
       contracts:await all(adminContractView+' WHERE c.owner=?2 ORDER BY c.start DESC',now,id),
-      deposits:await all('SELECT * FROM mining_deposits WHERE owner=? ORDER BY created DESC LIMIT 100',id),
+      deposits:await all('SELECT * FROM external_deposits WHERE owner=? ORDER BY created DESC LIMIT 100',id),
       withdrawals:await all('SELECT * FROM mining_withdrawals WHERE owner=? ORDER BY created DESC LIMIT 100',id),
       tickets:await all('SELECT id,subject,status,updated FROM support_tickets WHERE owner=? ORDER BY updated DESC LIMIT 100',id),
       ledger:await all('SELECT * FROM demo_ledger WHERE account_id=? ORDER BY created_at DESC,rowid DESC LIMIT 200',id),
@@ -253,14 +253,14 @@ async function adminRead(req,env,user,role,may,now){
       statusHistory:await all('SELECT s.*,a.email FROM account_status s LEFT JOIN accounts a ON a.id=s.actor WHERE s.account=? ORDER BY s.seq DESC',id)};
   }else if(view==='deposits'){
     const f=p('filter')||'Pending';
-    data=await paged(`SELECT d.*,a.email,a.wallet,s.email AS sponsor_email,r.email AS reviewer_email FROM mining_deposits d JOIN accounts a ON a.id=d.owner
+    data=await paged(`SELECT d.*,a.email,a.wallet,s.email AS sponsor_email,r.email AS reviewer_email FROM external_deposits d JOIN accounts a ON a.id=d.owner
       LEFT JOIN accounts s ON s.id=d.sponsor LEFT JOIN accounts r ON r.id=d.reviewer`,
       "(?1='All' OR (?1='Pending')=(confirmed IS NULL)) AND (?2='' OR instr(lower(email),?2)>0 OR instr(lower(id),?2)>0 OR instr(lower(owner),?2)>0)",'confirmed IS NOT NULL,created DESC',[f,like]);
   }else if(view==='withdrawals'){
     const f=p('filter')||'Pending';
     data=await paged(`SELECT w.*,a.email,a.wallet,r.email AS reviewer_email,
         EXISTS(SELECT 1 FROM mining_withdrawals x WHERE x.address=w.address AND x.owner<>w.owner) AS flag_shared,
-        (w.created-a.created_at<86400000) AS flag_new,NOT EXISTS(SELECT 1 FROM mining_deposits WHERE owner=w.owner AND confirmed IS NOT NULL) AS flag_nodeposit,
+        (w.created-a.created_at<86400000) AS flag_new,NOT EXISTS(SELECT 1 FROM external_deposits WHERE owner=w.owner AND confirmed IS NOT NULL) AS flag_nodeposit,
         (SELECT COALESCE(SUM(amount_micro),0) FROM demo_ledger WHERE account_id=w.owner)<0 AS flag_negative
         FROM mining_withdrawals w JOIN accounts a ON a.id=w.owner LEFT JOIN accounts r ON r.id=w.reviewer`,
       "(?1='All' OR status=?1) AND (?2='' OR instr(lower(email),?2)>0 OR instr(lower(id),?2)>0 OR instr(lower(address),?2)>0 OR instr(lower(COALESCE(receipt,'')),?2)>0)",'status<>\'Pending\',created DESC',[f,like]);

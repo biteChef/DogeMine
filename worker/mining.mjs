@@ -69,22 +69,40 @@ export async function sharedMining(req,env,user,route,now){
     terms=await ledgerTerms(env.DB);
   }else if(route==='/api/mining/deposit'){
     if(env.core)return result({error:'Send DOGE to your account deposit address.'},409);
-    if(!terms.deposits_open&&!await query('SELECT id FROM mining_deposits WHERE id=?',id).first())return result({error:'Deposit requests are paused right now. Please check back later.'},403);
+    if(!terms.deposits_open&&!await query('SELECT id FROM external_deposits WHERE id=?',id).first())return result({error:'Deposit requests are paused right now. Please check back later.'},403);
     const amount=microAmount(data.amount);
     if(!amount)return result({error:'Enter a positive amount up to 1,000,000 DOGE with at most six decimals.'},400);
     const state=await accountState(env.DB,user.id);
     if(state.status==='Frozen')return result({error:'Your account is frozen: '+state.reason+'. Contact support from the Help page.'},423);
-    if(!await query('SELECT id FROM mining_deposits WHERE id=?',id).first()){
-      const pending=(await query('SELECT COUNT(*) AS n FROM mining_deposits WHERE owner=? AND confirmed IS NULL',user.id).first()).n;
+    if(!await query('SELECT id FROM external_deposits WHERE id=?',id).first()){
+      const pending=(await query('SELECT COUNT(*) AS n FROM external_deposits WHERE owner=? AND confirmed IS NULL',user.id).first()).n;
       if(pending>=terms.pending_deposits)return result({error:'You already have '+pending+' deposit request'+(pending===1?'':'s')+' awaiting confirmation. Please wait for them to be confirmed.'},429);
     }
     const sponsor=String(data.sponsor||'').trim();
     if(sponsor&&(sponsor===user.id||!await query('SELECT id FROM accounts WHERE id=?',sponsor).first()))return result({error:'Unknown or self referral.'},400);
     await env.DB.batch([
       query('INSERT INTO mining_referrals VALUES(?,?) ON CONFLICT(owner) DO NOTHING',user.id,sponsor||null),
-      query('INSERT INTO mining_deposits SELECT ?,?,?,?,NULL,NULL,sponsor,?,?,?,? FROM mining_referrals WHERE owner=? ON CONFLICT(id) DO NOTHING',id,user.id,amount,now,terms.price,terms.days,terms.daily,terms.commission,user.id)
+      query('INSERT INTO mining_deposits(id,owner,amount,created,confirmed,reviewer,sponsor,price,days,daily,commission) SELECT ?,?,?,?,NULL,NULL,sponsor,?,?,?,? FROM mining_referrals WHERE owner=? ON CONFLICT(id) DO NOTHING',id,user.id,amount,now,terms.price,terms.days,terms.daily,terms.commission,user.id)
     ]);
-    if(!await query('SELECT id FROM mining_deposits WHERE id=? AND owner=? AND amount=?',id,user.id,amount).first())return result({error:'Request reference already used.'},409);
+    if(!await query('SELECT id FROM external_deposits WHERE id=? AND owner=? AND amount=?',id,user.id,amount).first())return result({error:'Request reference already used.'},409);
+  }else if(route==='/api/mining/purchase'){
+    const amount=microAmount(data.amount);
+    if(!amount)return result({error:'Enter a positive amount up to 1,000,000 DOGE with at most six decimals.'},400);
+    const purchase=()=>query("SELECT owner,amount FROM mining_deposits WHERE id=? AND funding='balance'",id).first();
+    const previous=await purchase();
+    if(!previous){
+      if(data.revision!==terms.revision)return result({error:'Mining terms changed. Refresh your wallet and review the new terms.'},409);
+      if((await accountState(env.DB,user.id)).status==='Frozen')return result({error:'Purchases are paused while your account is frozen.'},423);
+      // Settle earnings and buy in one transaction. The trigger starts the contract and debits the balance.
+      await env.DB.batch([settle,query(`INSERT INTO mining_deposits(id,owner,amount,created,sponsor,price,days,daily,commission,funding)
+        SELECT ?1,?2,?3,?4,(SELECT sponsor FROM mining_referrals WHERE owner=?2),?5,?6,?7,?8,'balance'
+        WHERE (SELECT COALESCE(SUM(amount_micro),0) FROM demo_ledger WHERE account_id=?2)>=?3
+        AND (SELECT COALESCE(MAX(revision),0) FROM mining_settings)=?9
+        AND COALESCE((SELECT status FROM account_status WHERE account=?2 ORDER BY seq DESC LIMIT 1),'Active')<>'Frozen'
+        ON CONFLICT(id) DO NOTHING`,id,user.id,amount,now,terms.price,terms.days,terms.daily,terms.commission,terms.revision)]);
+    }
+    const bought=previous||await purchase();
+    if(bought?.owner!==user.id||bought.amount!==amount)return result({error:'Purchase could not be completed. Refresh and check your available balance and terms.'},409);
   }else if(route==='/api/mining/withdraw'){
     const amount=microAmount(data.amount),address=user.wallet||String(data.address||'').trim();
     if(user.wallet&&data.address&&String(data.address).trim()!==user.wallet)return result({error:'Wallet accounts can only withdraw to their sign-in address.'},400);
@@ -113,7 +131,7 @@ export async function sharedMining(req,env,user,route,now){
     }else if(data.action==='Confirm'){
       if(env.core)return result({error:'Deposits are verified by Dogecoin Core.'},403);
       await query('UPDATE mining_deposits SET confirmed=?,reviewer=? WHERE id=? AND confirmed IS NULL',now,user.id,id).run();
-      if(!await query('SELECT id FROM mining_deposits WHERE id=? AND confirmed IS NOT NULL',id).first())return result({error:'Unknown deposit.'},404);
+      if(!await query('SELECT id FROM external_deposits WHERE id=? AND confirmed IS NOT NULL',id).first())return result({error:'Unknown deposit.'},404);
     }else{
       const receipt=String(data.receipt||'').trim();
       if(!['Paid','Declined'].includes(data.action)||data.action==='Paid'&&(!receipt||receipt.length>150))return result({error:'A payment reference is required to mark a request paid.'},400);
@@ -139,7 +157,7 @@ export async function sharedMining(req,env,user,route,now){
   return result({social:await socialSettings(env.DB),depositAddress,depositPreview:Boolean(env.previewDepositAddress),livePayments:Boolean(env.core),confirmations:env.core?.confirmations,user,admin:staff,role,account,notifications,unread,terms,rate,poll,asOf:now,support,balance:ledger.reduce((sum,x)=>sum+x.amount_micro,0),ledger,
     contracts:await list(contractView+' WHERE c.owner=?',user.id),
     managed:staff?await list('SELECT m.*,(SELECT email FROM accounts WHERE id=m.owner) AS email FROM ('+contractView+') m ORDER BY m.start DESC'):[],
-    deposits:await list(env.core?'SELECT d.*,i.address FROM mining_deposits d LEFT JOIN core_invoices i ON i.deposit=d.id WHERE d.owner=? ORDER BY created DESC':'SELECT * FROM mining_deposits WHERE owner=? ORDER BY created DESC',user.id),
+    deposits:await list(env.core?'SELECT d.*,i.address FROM external_deposits d LEFT JOIN core_invoices i ON i.deposit=d.id WHERE d.owner=? ORDER BY created DESC':'SELECT * FROM external_deposits WHERE owner=? ORDER BY created DESC',user.id),
     withdrawals:await list('SELECT * FROM mining_withdrawals WHERE owner=? ORDER BY created DESC',user.id),
-    queue:staff?[...await list("SELECT d.id,d.amount,d.owner,a.email,'Deposit' AS kind FROM mining_deposits d JOIN accounts a ON a.id=d.owner WHERE d.confirmed IS NULL"),...await list("SELECT w.id,w.amount,w.owner,a.email,w.address,'Withdrawal' AS kind FROM mining_withdrawals w JOIN accounts a ON a.id=w.owner WHERE w.status='Pending'")]:[]});
+    queue:staff?[...await list("SELECT d.id,d.amount,d.owner,a.email,'Deposit' AS kind FROM external_deposits d JOIN accounts a ON a.id=d.owner WHERE d.confirmed IS NULL"),...await list("SELECT w.id,w.amount,w.owner,a.email,w.address,'Withdrawal' AS kind FROM mining_withdrawals w JOIN accounts a ON a.id=w.owner WHERE w.status='Pending'")]:[]});
 }
